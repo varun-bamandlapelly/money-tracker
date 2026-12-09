@@ -146,7 +146,8 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:0;cursor:pointer;wid
 .hrow .grow span{font-weight:500}
 .hrow .ed{font-size:12px;color:var(--muted)}
 .row.tap.rec{cursor:pointer}
-.btn.del{background:none;color:var(--out);border:1px solid currentColor;width:100%}
+.btn.del{background:none;color:var(--out);border:1px solid currentColor;width:100%;min-height:50px;flex-shrink:0}
+.sheet>*,.lcard>*{flex-shrink:0}
 .btn.del.sure{background:var(--out);color:#fff;border-color:var(--out)}
 .addrow{display:flex;gap:8px;align-items:center}.addrow .btn{flex:none;padding:0 18px;height:48px}
 .tin{height:48px;border-radius:12px;border:1px solid #d1d5db;background:var(--bg);color:var(--ink);padding:0 12px;font:inherit;font-size:16px;flex:1;width:100%}
@@ -156,6 +157,7 @@ input[type=date]::-webkit-calendar-picker-indicator{opacity:0;cursor:pointer;wid
 .crow .x{flex:none;height:44px;padding:0 12px;border-radius:12px;border:1px solid #d1d5db;background:#fff;color:var(--out);font-size:13px;font-weight:600}
 .crow .tag{flex:none;font-size:11px;color:var(--muted)}
 .drow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1.2fr);gap:8px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line)}
+.drow .dnow{display:flex;flex-direction:column;font-size:15px}.drow .dnow small{font-size:11px;color:var(--muted)}
 .drow .dname{font-weight:600;font-size:14px;display:flex;flex-direction:column}.drow .dname small{font-weight:400;font-size:11px;color:var(--muted)}
 .drow .money input{font-size:16px;font-weight:500;padding-left:26px}.drow .money::before{font-size:16px;top:13px;left:12px}
 @media (max-width:600px){.drow{grid-template-columns:repeat(2,minmax(0,1fr))}.drow .dname{grid-column:1/-1}}
@@ -312,8 +314,8 @@ details summary{cursor:pointer;padding:6px 0}
       </div>
       <section class="card" id="debtCard">
         <h2>What you owe</h2>
-        <p class="muted" style="margin:0">Each box shows what you owe now. Type a new number and save to correct it: it becomes what you owe. After that, repayments and spending with "Paid with" set to that card, dated on or after the date next to it, keep it updated.</p>
-        <form id="debtForm"><div id="debtRows"></div><button class="btn pri" type="submit" style="width:100%;margin-top:10px">Save balances</button></form>
+        <p class="muted" style="margin:0">What you owe updates by itself: repayments lower it, and spending with "Paid with" set to a card raises it. To correct a balance, type the new amount and tap Update balances. Boxes you leave empty are not changed.</p>
+        <form id="debtForm"><div id="debtRows"></div><button class="btn pri" type="submit" style="width:100%;margin-top:10px">Update balances</button></form>
       </section>
       <section class="card"><h2>Repayment accounts</h2><div id="catRep"></div>
         <form class="addrow" data-addcat="repay"><input class="tin" placeholder="New account, e.g. Chase" maxlength="30" aria-label="New repayment account"><select class="tin sel" aria-label="Account type"><option>Credit card</option><option>Loan</option><option>Other</option></select><select class="tin sel" aria-label="Currency"><option value="USD">$ USD</option><option value="INR">₹ INR</option></select><button class="btn sec" type="submit">Add</button></form></section>
@@ -638,13 +640,33 @@ function moves(id,asOf){
   const paid=since.filter(e=>e.type==='repay'&&e.cat===id).reduce((t,e)=>t+Number(e.amount),0);
   return {added,paid};
 }
-// "start" is stored so that, when you saved, start + card spending - repayments (dated from asOf) = the number you typed.
+// What you owe = base + ALL spending paid with that card - ALL repayments to it (any date).
+// "base" is worked out when you press Update balances, so that at that moment it equals the number you typed.
+const r2 = n => Math.round(n*100)/100;
 function owed(id){
   const d=S.debt&&S.debt[id]; if(!d||!Number.isFinite(Number(d.start))) return null;
+  const typed=d.entered!=null?d.entered:d.start;
+  if(d.v===2){
+    const all=moves(id,'');
+    return {start:typed, setOn:d.setOn, added:Math.max(0,r2(all.added-(d.addedAtSave||0))), paid:Math.max(0,r2(all.paid-(d.paidAtSave||0))), owed:Math.max(0,r2(Number(d.start)+all.added-all.paid))};
+  }
+  // older saved format (counted by date) until it is converted
   const asOf=asOfOf(d); if(!asOf) return null;
   const {added,paid}=moves(id,asOf);
-  const typed=d.entered!=null?d.entered:d.start;
-  return {start:typed, asOf, setOn:d.setOn||asOf, added:Math.max(0,added-(d.addedAtSave||0)), paid:Math.max(0,paid-(d.paidAtSave||0)), owed:Math.max(0,Number(d.start)+added-paid)};
+  return {start:typed, setOn:d.setOn||asOf, added:Math.max(0,added-(d.addedAtSave||0)), paid:Math.max(0,paid-(d.paidAtSave||0)), owed:Math.max(0,Number(d.start)+added-paid)};
+}
+// Convert balances saved by the older version, keeping what you owe exactly the same.
+function migrateDebt(){
+  let changed=false;
+  Object.keys(S.debt||{}).forEach(id=>{
+    const d=S.debt[id]; if(!d||d.v===2) return;
+    const o=owed(id); if(!o) return;
+    const all=moves(id,'');
+    S.debt[id]={v:2, start:r2(o.owed-all.added+all.paid), entered:o.start, setOn:o.setOn||ymd(new Date()),
+      addedAtSave:r2(all.added-o.added), paidAtSave:r2(all.paid-o.paid)};
+    changed=true;
+  });
+  if(changed) saveS();
 }
 function renderDebt(){
   const rows=REPAY.map(c=>({c,cc:c.currency||'USD',o:owed(c.id)}));
@@ -657,7 +679,7 @@ function renderDebt(){
   $('dList').innerHTML=rows.map(r=>{
     if(!r.o) return `<div class="hb"><div class="l"><span>${esc(r.c.name)}</span><span class="muted">Not set</span></div><small>Add your current balance in Settings → What you owe.</small></div>`;
     const base=r.o.start+r.o.added, pct=base>0?Math.min(100,r.o.paid/base*100):100;
-    return `<div class="hb"><div class="l"><span>${esc(r.c.name)}</span><span>${fmtC(r.o.owed,r.cc,true)}</span></div><div class="t"><i style="width:${pct}%;background:#16a34a"></i></div><small>You set ${fmtC(r.o.start,r.cc)} on ${parse(r.o.setOn).toLocaleDateString('en-US',{month:'short',day:'numeric'})} · paid ${fmtC(r.o.paid,r.cc)}${r.o.added?` · new spending ${fmtC(r.o.added,r.cc)}`:''}${r.o.owed===0?' · paid off 🎉'.replace(' 🎉',''):''}</small></div>`;
+    return `<div class="hb"><div class="l"><span>${esc(r.c.name)}</span><span>${fmtC(r.o.owed,r.cc,true)}</span></div><div class="t"><i style="width:${pct}%;background:#16a34a"></i></div><small>You set ${fmtC(r.o.start,r.cc)} on ${parse(r.o.setOn).toLocaleDateString('en-US',{month:'short',day:'numeric'})} · since then: paid ${fmtC(r.o.paid,r.cc)}${r.o.added?` · new spending ${fmtC(r.o.added,r.cc)}`:''}${r.o.owed===0?' · paid off 🎉'.replace(' 🎉',''):''}</small></div>`;
   }).join('');
 }
 
@@ -672,24 +694,24 @@ function renderSettings(){
   };
   block('income','catIn'); block('expense','catOut'); block('repay','catRep');
   const today=ymd(new Date());
-  $('debtRows').innerHTML=REPAY.map(c=>{ const d=S.debt[c.id]||{}, inr=(c.currency||'USD')==='INR';
+  $('debtRows').innerHTML=REPAY.map(c=>{ const cc=c.currency||'USD', inr=cc==='INR', o=owed(c.id);
     return `<div class="drow"><div class="dname">${esc(c.name)}<small>${esc(c.group||'')}${inr?' · in ₹ INR':''}</small></div>
-      <div class="fld money${inr?' inr':''}"><input inputmode="decimal" data-dstart="${c.id}" value="${owed(c.id)?owed(c.id).owed:''}" placeholder="What you owe now" aria-label="${esc(c.name)} balance owed"></div>
-      <div class="fld"><input type="date" data-dasof="${c.id}" value="${asOfOf(d)||today}" aria-label="${esc(c.name)} balance as of"></div></div>`; }).join('');
+      <div class="dnow"><small>Owe now</small><b>${o?fmtC(o.owed,cc,true):'Not set'}</b></div>
+      <div class="fld money${inr?' inr':''}"><input inputmode="decimal" data-dstart="${c.id}" value="" placeholder="New balance" aria-label="New balance for ${esc(c.name)}"></div></div>`; }).join('');
 }
 function afterCats(){ saveS(); syncCats(); render(); }
 $('debtForm').addEventListener('submit',e=>{
-  e.preventDefault(); const nd={...S.debt};
+  e.preventDefault(); const nd={...S.debt}, done=[];
   document.querySelectorAll('[data-dstart]').forEach(inp=>{
-    const id=inp.dataset.dstart, raw=inp.value.replace(/[$₹,\s]/g,''), asOf=document.querySelector(`[data-dasof="${id}"]`).value||ymd(new Date());
-    if(raw===''){ delete nd[id]; return; }
-    const v=Math.round(parseFloat(raw)*100)/100; if(!(v>=0)) return;
-    const cur=owed(id), old=nd[id];
-    if(cur && Math.abs(cur.owed-v)<0.005 && old && asOfOf(old)===asOf) return;   // nothing changed for this account
-    const m=moves(id,asOf);                                                       // already counted from asOf
-    nd[id]={start:Math.round((v-m.added+m.paid)*100)/100, entered:v, asOf, setOn:ymd(new Date()), addedAtSave:m.added, paidAtSave:m.paid};
+    const id=inp.dataset.dstart, raw=inp.value.replace(/[$₹,\s]/g,'');
+    if(raw==='') return;                                   // blank box: keep what is saved
+    const v=r2(parseFloat(raw)); if(!(v>=0)) return;
+    const all=moves(id,'');
+    nd[id]={v:2, start:r2(v-all.added+all.paid), entered:v, setOn:ymd(new Date()), addedAtSave:all.added, paidAtSave:all.paid};
+    done.push(NAMES[id]||id);
   });
-  S.debt=nd; afterCats(); renderSettings(); toast('Balances saved. See Reports → What you owe.');
+  if(!done.length){ toast('Type a new balance in at least one box'); return; }
+  S.debt=nd; afterCats(); renderSettings(); toast('Updated: '+done.join(', '));
 });
 $('budForm').addEventListener('submit',e=>{e.preventDefault();const v=parseFloat($('budIn').value.replace(/[$,\s]/g,''));S.budget=v>0?Math.round(v):0;afterCats();toast(S.budget?'Budget set to '+money(S.budget):'Budget turned off');});
 document.querySelectorAll('[data-addcat]').forEach(f=>f.addEventListener('submit',e=>{
@@ -1008,6 +1030,7 @@ async function pull(firstLogin){
     if(se) throw se;
     if(st&&st.data&&Array.isArray(st.data.income)&&!Q.settings){ S=st.data; S.budget=S.budget||0; try{localStorage.setItem(SKEY,JSON.stringify(S));}catch(e){} syncCats(); }
     else if(!st){ Q.settings=true; saveQ(); }
+    migrateDebt();
     save(); render(); if(page==='settings') renderSettings();
     setSync({k:'ok',t:'Up to date'});
   }catch(err){ setSync({k:'off',t:'Offline. Showing what is saved on this device.'}); }
