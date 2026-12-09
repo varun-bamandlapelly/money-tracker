@@ -40,6 +40,10 @@ h2{margin:0;font-size:16px;font-weight:600}
 .bal{background:var(--accent);color:#fff;border-radius:20px;padding:20px;display:flex;flex-direction:column;gap:14px}
 .bal span{font-size:13px;color:#dbeafe}
 .bal .big{font-size:clamp(32px,6vw,44px);font-weight:700;letter-spacing:-.5px;color:#fff;line-height:1.1}
+.split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.split div{background:rgba(255,255,255,.2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.split b{font-size:20px;font-weight:700;white-space:nowrap}
+.lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:900px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .amt.rep{color:#6d28d9}
@@ -244,6 +248,11 @@ details summary{cursor:pointer;padding:6px 0}
     <div class="hero">
       <div class="bal">
         <div><span>Left this month</span><div class="big" id="left">$0.00</div></div>
+        <div class="split">
+          <div><span>In bank</span><b id="leftBank">$0</b></div>
+          <div><span>Cash</span><b id="leftCash">$0</b></div>
+        </div>
+        <small class="lefthow" id="leftHow"></small>
         <div class="stats">
           <div><span>Earned</span><b id="earned">$0</b></div>
           <div><span>Spent</span><b id="spent">$0</b></div>
@@ -405,7 +414,7 @@ details summary{cursor:pointer;padding:6px 0}
       <button type="button" data-type="repay">Repayment</button>
     </div>
     <div class="fld"><label>Category</label><div class="chips" id="fcats"></div></div>
-    <div class="fld" id="fpaidw"><label>Paid with</label><div class="chips" id="fpaid"></div><small>Pick a card to add this to what you owe on it.</small></div>
+    <div class="fld" id="fpaidw"><label id="fpaidl">Paid with</label><div class="chips" id="fpaid"></div><small id="fpaidh"></small></div>
     <div class="fld"><label for="famt">Amount</label><div class="money"><input id="famt" inputmode="decimal" autocomplete="off" placeholder="0.00"></div></div>
     <div class="fld"><label>Week</label><div class="wkchips" id="fweeks" role="group" aria-label="Pick a week"></div></div>
     <div class="fld"><label for="fdate" id="fdatel">Day</label><input type="date" id="fdate"><small id="fdatehint"></small></div>
@@ -509,12 +518,19 @@ function render(){
   const inMonth = entries.filter(e=>{const d=parse(e.date);return d.getFullYear()===y&&d.getMonth()===m;});
   const sum = (list)=>list.reduce((s,e)=>s+Number(e.amount),0);
   const inc = inMonth.filter(e=>e.type==='income'), exp = inMonth.filter(e=>e.type==='expense'), rp = inMonth.filter(e=>e.type==='repay');
-  const earned=sum(inc), spent=sum(exp), repaid=sum(rp.filter(e=>curOf(e.cat)==='USD')), left=earned-spent;
+  const rpUSD=rp.filter(e=>curOf(e.cat)==='USD');
+  const flow=v => sum(inc.filter(e=>viaOf(e)===v)) - sum(exp.filter(e=>viaOf(e)===v)) - sum(rpUSD.filter(e=>viaOf(e)===v));
+  const leftBank=flow('bank'), leftCash=flow('cash'), cardSpent=sum(exp.filter(e=>isCardVia(viaOf(e))));
+  const earned=sum(inc), spent=sum(exp), repaid=sum(rpUSD), left=leftBank+leftCash;
 
   $('left').textContent = (left<0?'−':'')+money(Math.abs(left),true);
   $('earned').textContent = money(earned);
   $('spent').textContent = money(spent);
   $('repaid').textContent = money(repaid);
+  const sgn=n=>(n<0?'−':'')+money(Math.abs(n));
+  $('leftBank').textContent = sgn(leftBank);
+  $('leftCash').textContent = sgn(leftCash);
+  $('leftHow').textContent = cardSpent ? `${money(cardSpent)} spent on credit cards this month is not taken out yet. It is in What you owe until you pay the card.` : '';
   $('saved').textContent = earned>0 ? Math.round(left/earned*100)+'%' : '—';
   if(S.budget>0){
     const pct=spent/S.budget, col=pct>1?'#fca5a5':pct>=.8?'#fdba74':'#86efac';
@@ -552,7 +568,7 @@ function render(){
   const recent=[...inMonth].sort((a,b)=>b.date.localeCompare(a.date)).slice(0,5);
   $('recentList').innerHTML = recent.length ? recent.map(e=>{
     const d=parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'});
-    const extra=(e.weekStart?' · weekly':'')+(e.paidWith?' · '+esc(NAMES[e.paidWith]||'card'):'')+(e.type==='repay'?' · repayment':'');
+    const extra=(e.weekStart?' · weekly':'')+' · '+esc(viaLabel(e))+(e.type==='repay'?' · repayment':'');
     return `<div class="row tap rec" data-edit="${esc(e.id)}" title="Edit"><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${d}${extra}</small></div><span class="amt ${CLS(e.type)}">${SIGN(e.type)}${amtOf(e)}</span></div>`;
   }).join('') : '<div class="empty">No entries this month yet.</div>';
 
@@ -589,7 +605,7 @@ function renderHistory(inMonth){
   $('hlist').innerHTML=Object.keys(groups).map(d=>`<div class="hday">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div><div class="hgrp">`+groups[d].map(e=>{
     const pos=e.type==='income', rp=e.type==='repay'; const bits=[];
     if(e.weekStart) bits.push('Week of '+parse(e.weekStart).toLocaleDateString('en-US',{month:'short',day:'numeric'})+' – '+parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}));
-    if(e.paidWith) bits.push('Paid with '+esc(NAMES[e.paidWith]||'card'));
+    bits.push((e.type==='income'?'Received in ':e.type==='repay'?'Paid from ':'Paid with ')+esc(viaLabel(e)));
     if(e.note) bits.push(esc(e.note)); if(e.sample) bits.push('sample');
     return `<button class="hrow" data-edit="${esc(e.id)}"><div class="ic${rp?' rep':''}" style="${pos||rp?'':'background:#ffedd5;color:var(--out)'}">${esc((NAMES[e.cat]||'?')[0])}</div><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${bits.join(' · ')||'&nbsp;'}</small></div><span class="amt ${CLS(e.type)}">${SIGN(e.type)}${amtOf(e)}</span><span class="ed" aria-hidden="true">Edit ›</span></button>`;
   }).join('')+'</div>').join('');
@@ -833,6 +849,13 @@ $('prev').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.ge
 $('next').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()+1,1);render();});
 // ---------- 7. Add entry form ----------
 const F = { type:'income', cat:'salary' };
+// Where money came from or went: 'bank', 'cash', or a credit card id (spending only).
+// Older entries with nothing saved: income uses its category default, everything else counts as bank.
+const VIA_NAMES = {bank:'Bank', cash:'Cash'};
+const defaultVia = (type,cat) => type==='income' ? ((cat==='parttime' || S.income.some(c=>c.id===cat&&c.gig)) ? 'cash' : 'bank') : 'bank';
+const viaOf = e => e.paidWith || defaultVia(e.type,e.cat);
+const viaLabel = e => { const v=viaOf(e); return VIA_NAMES[v] || NAMES[v] || 'card'; };
+const isCardVia = v => v!=='bank' && v!=='cash';
 const CLS = t => t==='income'?'pos':t==='repay'?'rep':'neg';
 const SIGN = t => t==='income'?'+':'−';
 const isGig = cat => S.income.some(c=>c.id===cat && c.gig);
@@ -861,10 +884,22 @@ function drawForm(keepDate){
   drawHint();
 }
 function drawPaid(){
-  const show=F.type==='expense'; $('fpaidw').style.display=show?'flex':'none'; if(!show) return;
-  const cards=REPAY.filter(c=>(c.group||'')==='Credit card');
-  if(F.paid && !cards.some(c=>c.id===F.paid)){ const c=S.repay.find(x=>x.id===F.paid); if(c) cards.push(c); }
-  $('fpaid').innerHTML=[['','Cash / debit'],...cards.map(c=>[c.id,c.name])].map(([id,n])=>`<button type="button" class="chip${id===(F.paid||'')?' on':''}" data-paid="${id}" aria-pressed="${id===(F.paid||'')}">${esc(n)}</button>`).join('');
+  $('fpaidw').style.display='flex';
+  let opts;
+  if(F.type==='expense'){
+    const cards=REPAY.filter(c=>(c.group||'')==='Credit card');
+    if(F.paid && isCardVia(F.paid) && !cards.some(c=>c.id===F.paid)){ const c=S.repay.find(x=>x.id===F.paid); if(c) cards.push(c); }
+    opts=[['bank','Bank / debit'],['cash','Cash'],...cards.map(c=>[c.id,c.name])];
+    $('fpaidl').textContent='Paid with'; $('fpaidh').textContent='Picking a card adds this to what you owe on it, instead of taking it out of your bank or cash now.';
+  } else if(F.type==='income'){
+    opts=[['bank','Bank'],['cash','Cash']];
+    $('fpaidl').textContent='Received in'; $('fpaidh').textContent='';
+  } else {
+    opts=[['bank','Bank / debit'],['cash','Cash']];
+    $('fpaidl').textContent='Paid from'; $('fpaidh').textContent=curOf(F.cat)==='INR'?'Payments in ₹ are not counted in your $ bank or cash.':'';
+  }
+  if(!F.paid || !opts.some(o=>o[0]===F.paid)) F.paid=defaultVia(F.type,F.cat);
+  $('fpaid').innerHTML=opts.map(([id,n])=>`<button type="button" class="chip${id===F.paid?' on':''}" data-paid="${id}" aria-pressed="${id===F.paid}">${esc(n)}</button>`).join('');
 }
 function drawWeeks(){
   const v=$('fdate').value, sel=v?ymd(weekOf(v).mon):'';
@@ -898,7 +933,7 @@ $('fweeks').addEventListener('click',e=>{
 });
 function openForm(type,cat){
   F.editId=null; F.type=type||'income'; F.cat=cat||(F.type==='income'?'salary':'food');
-  ['famt','fnote'].forEach(id=>$(id).value=''); F.paid='';
+  ['famt','fnote'].forEach(id=>$(id).value=''); F.paid=null;
   $('ferr').textContent=''; $('ftitle').textContent='Add entry'; $('fsave').textContent='Save';
   $('fdel').style.display='none'; resetDel();
   drawForm(false);
@@ -907,12 +942,12 @@ function openForm(type,cat){
 }
 function openEdit(id){
   const e=entries.find(x=>x.id===id); if(!e) return;
-  F.editId=id; F.type=e.type; F.cat=e.cat; F.paid=e.paidWith||'';
+  F.editId=id; F.type=e.type; F.cat=e.cat; F.paid=viaOf(e);
   $('ferr').textContent=''; $('ftitle').textContent='Edit entry'; $('fsave').textContent='Save changes';
   $('fdel').style.display='block'; resetDel();
   drawForm(true);
   $('fdate').value=e.date; drawHint();
-  $('famt').value=e.amount; $('fnote').value=e.note||''; F.paid=e.paidWith||''; drawPaid();
+  $('famt').value=e.amount; $('fnote').value=e.note||''; F.paid=viaOf(e); drawPaid();
   $('ov').classList.add('open');
   setTimeout(()=>$('famt').focus(),50);
 }
@@ -936,7 +971,7 @@ $('form').addEventListener('submit',ev=>{
     const w=weekOf(entry.date); entry.date=ymd(w.sun); entry.weekStart=ymd(w.mon);
   }
   const note=$('fnote').value.trim(); if(note) entry.note=note;
-  if(F.type==='expense' && F.paid) entry.paidWith=F.paid;
+  entry.paidWith=F.paid||defaultVia(F.type,F.cat);
   if(F.editId){
     const old=entries.find(x=>x.id===F.editId);
     entry.id=F.editId; if(old&&old.sample) entry.sample=true; if(old) entry.createdAt=old.createdAt;
@@ -962,8 +997,8 @@ document.addEventListener('click',e=>{
   if(b.dataset.nav){ go(b.dataset.nav); if(b.dataset.debtgo) setTimeout(()=>$('debtCard').scrollIntoView({block:'start'}),50); return; }
   if(b.id==='loadSample'){ entries=[...entries.filter(x=>!x.sample),...makeSample().map(x=>({...x,sample:true}))]; save(); render(); }
   else if(b.id==='clearSample'){ entries=entries.filter(x=>!x.sample); save(); render(); }
-  else if(b.dataset.chip){ F.cat=b.dataset.chip; drawForm(!!F.editId); }
-  else if(b.closest('.seg')){ F.type=b.dataset.type; drawForm(!!F.editId); }
+  else if(b.dataset.chip){ F.cat=b.dataset.chip; if(!F.editId) F.paid=null; drawForm(!!F.editId); }
+  else if(b.closest('.seg')){ F.type=b.dataset.type; F.paid=null; drawForm(!!F.editId); }
   else if(b.dataset.cat && !b.closest('form')) openForm(b.dataset.type,b.dataset.cat);
   else if(b.hasAttribute('data-add')) openForm(b.dataset.add||'income');
 });
