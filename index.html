@@ -46,6 +46,25 @@ h2{margin:0;font-size:16px;font-weight:600}
 .bud{display:flex;flex-direction:column;gap:6px;font-size:13px}.bud:empty{display:none}
 .bud .bt{height:8px;border-radius:4px;background:rgba(255,255,255,.22);overflow:hidden}.bud .bt i{display:block;height:100%;border-radius:4px}
 .bud .bl{display:flex;justify-content:space-between;gap:8px;color:#dbeafe}.bud .bl b{color:#fff}
+.top{position:relative}
+.cal{position:absolute;right:20px;top:76px;z-index:12;width:min(340px,calc(100vw - 40px));background:var(--card);border-radius:18px;box-shadow:0 12px 40px rgba(17,24,39,.18);padding:14px;display:flex;flex-direction:column;gap:8px}
+.cal[hidden]{display:none}
+.calh{display:flex;align-items:center;gap:6px}.calh b{flex:1;text-align:center;font-size:15px}
+.calh .ibtn{width:36px;height:36px;font-size:18px;border-radius:10px}
+.calw,.calg{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:2px;text-align:center}
+.calw span{font-size:11px;color:var(--muted);padding:4px 0}
+.cd{height:42px;border:0;border-radius:10px;background:none;color:var(--ink);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;font-size:14px;padding:0}
+.cd:hover{background:var(--bg)}
+.cd.today{font-weight:700;color:var(--accent)}
+.cd.sel{background:var(--accent);color:#fff}
+.cd .dots{display:flex;gap:3px;height:5px}.cd .dots i{width:5px;height:5px;border-radius:3px}
+.cd.sel .dots i{box-shadow:0 0 0 1px #fff}
+.calk{display:flex;gap:14px;justify-content:center;font-size:11px;color:var(--muted)}
+.calk i{display:inline-block;width:7px;height:7px;border-radius:4px;margin-right:4px}
+.cald{border-top:1px solid var(--line);padding-top:8px;display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto}
+.cald:empty{display:none}
+.cald .row{padding:8px 0}
+.cald .cdt{font-size:13px;font-weight:600}
 .chart{display:none;background:var(--card);border-radius:20px;padding:20px 24px;flex-direction:column;gap:10px}
 .legend{display:flex;gap:14px;font-size:12px;color:var(--muted)}
 .legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
@@ -96,6 +115,12 @@ h2{margin:0;font-size:16px;font-weight:600}
 .fld small{font-size:12px;color:var(--muted)}
 .fld input{height:48px;border-radius:12px;border:1px solid light-dark(#d1d5db,#374151);background:var(--bg);color:var(--ink);padding:0 14px;font:inherit;font-size:16px;width:100%}
 .fld input:focus{outline:3px solid #93c5fd;border-color:var(--accent)}
+.wkchips{display:flex;gap:8px;overflow-x:auto;padding-bottom:4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+.wkchips::-webkit-scrollbar{display:none}
+.wkchips .chip{flex:none;display:flex;flex-direction:column;justify-content:center;align-items:flex-start;height:52px;line-height:1.2;border-radius:14px;text-align:left}
+.wkchips .chip small{font-size:11px;opacity:.8;font-weight:400}
+input[type=date]{-webkit-appearance:none;appearance:none;display:block;min-width:0;max-width:100%;text-align:left}
+input[type=date]::-webkit-date-and-time-value{text-align:left}
 .money{position:relative}.money input{padding-left:30px;font-size:22px;font-weight:600}
 .money::before{content:'$';position:absolute;left:14px;top:11px;font-size:20px;color:var(--muted)}
 .two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
@@ -184,10 +209,19 @@ details summary{cursor:pointer;padding:6px 0}
     <div class="top">
       <div><small>Your money</small><h1 id="month">Month</h1></div>
       <div class="mbtns">
+        <button class="ibtn" id="calBtn" aria-label="Open calendar" aria-expanded="false" aria-controls="cal"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg></button>
         <button class="ibtn" id="prev" aria-label="Previous month">‹</button>
         <button class="ibtn" id="next" aria-label="Next month">›</button>
         <button class="addtop" data-add>+ Add entry</button>
       </div>
+    </div>
+
+    <div class="cal" id="cal" hidden role="dialog" aria-label="Calendar">
+      <div class="calh"><button class="ibtn" id="calPrev" aria-label="Previous month">‹</button><b id="calTitle"></b><button class="ibtn" id="calNext" aria-label="Next month">›</button><button class="ibtn" id="calClose" aria-label="Close calendar">×</button></div>
+      <div class="calw"><span>Sun</span><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span></div>
+      <div class="calg" id="calGrid"></div>
+      <div class="calk"><span><i style="background:var(--in)"></i>Money in</span><span><i style="background:var(--out)"></i>Money out</span></div>
+      <div class="cald" id="calDay"></div>
     </div>
 
     <div id="homeView" style="display:flex;flex-direction:column;gap:18px">
@@ -320,7 +354,8 @@ details summary{cursor:pointer;padding:6px 0}
     </div>
     <div class="fld"><label>Category</label><div class="chips" id="fcats"></div></div>
     <div class="fld"><label for="famt">Amount</label><div class="money"><input id="famt" inputmode="decimal" autocomplete="off" placeholder="0.00"></div></div>
-    <div class="fld"><label for="fdate" id="fdatel">Date</label><input type="date" id="fdate"><small id="fdatehint"></small></div>
+    <div class="fld"><label>Week</label><div class="wkchips" id="fweeks" role="group" aria-label="Pick a week"></div></div>
+    <div class="fld"><label for="fdate" id="fdatel">Day</label><input type="date" id="fdate"><small id="fdatehint"></small></div>
     <div class="two" id="fgig">
       <div class="fld"><label for="fmiles">Miles this week</label><input id="fmiles" inputmode="decimal" placeholder="Optional"></div>
       <div class="fld"><label for="fhours">Hours this week</label><input id="fhours" inputmode="decimal" placeholder="Optional"></div>
@@ -456,6 +491,7 @@ function render(){
   $('wk').innerHTML = weeks.map(w=>`<span>${w.s}–${w.e}</span>`).join('');
 
   renderHistory(inMonth);
+  if(typeof renderCal==='function') renderCal();
   renderReports(y,m,inMonth);
 
   // Sample-data helper line
@@ -593,6 +629,52 @@ function go(p){
   window.scrollTo(0,0);
 }
 
+// ---------- 5c. Calendar ----------
+let calSel=null;
+function renderCal(){
+  if($('cal').hidden) return;
+  const y=view.getFullYear(), m=view.getMonth();
+  $('calTitle').textContent=view.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  const first=new Date(y,m,1).getDay(), last=new Date(y,m+1,0).getDate(), today=ymd(new Date());
+  const byDay={}; entries.forEach(e=>{ const d=parse(e.date); if(d.getFullYear()===y&&d.getMonth()===m) (byDay[e.date]=byDay[e.date]||[]).push(e); });
+  let h=''; for(let i=0;i<first;i++) h+='<span></span>';
+  for(let d=1; d<=last; d++){
+    const ds=ymd(new Date(y,m,d)), list=byDay[ds]||[];
+    const dots=(list.some(e=>e.type==='income')?'<i style="background:var(--in)"></i>':'')+(list.some(e=>e.type==='expense')?'<i style="background:var(--out)"></i>':'');
+    const label=new Date(y,m,d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})+(list.length?`, ${list.length} ${list.length===1?'entry':'entries'}`:'');
+    h+=`<button class="cd${ds===today?' today':''}${ds===calSel?' sel':''}" data-day="${ds}" aria-label="${label}" aria-pressed="${ds===calSel}"><span>${d}</span><span class="dots">${dots}</span></button>`;
+  }
+  $('calGrid').innerHTML=h;
+  if(calSel && parse(calSel).getMonth()===m && parse(calSel).getFullYear()===y){
+    const list=(byDay[calSel]||[]).sort((a,b)=>a.type.localeCompare(b.type));
+    const inc=list.filter(e=>e.type==='income').reduce((t,e)=>t+Number(e.amount),0), out=list.filter(e=>e.type==='expense').reduce((t,e)=>t+Number(e.amount),0);
+    $('calDay').innerHTML=`<div class="sech"><span class="cdt">${parse(calSel).toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'})}</span><button class="link" data-addday="${calSel}">+ Add on this day</button></div>`+
+      (list.length?list.map(e=>{const pos=e.type==='income';return `<div class="row tap rec" data-edit="${esc(e.id)}" title="Edit"><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span>${e.note?`<small>${esc(e.note)}</small>`:''}</div><span class="amt ${pos?'pos':'neg'}">${pos?'+':'−'}${money(Number(e.amount),true)}</span></div>`;}).join('')
+       +(list.length>1?`<small class="muted" style="padding-top:4px">Day total: <b class="pos">+${money(inc,true)}</b> · <b class="neg">−${money(out,true)}</b></small>`:'')
+      :'<div class="empty" style="padding:8px 0">Nothing entered on this day.</div>');
+  } else $('calDay').innerHTML='';
+}
+function openCal(on){
+  $('cal').hidden=!on; $('calBtn').setAttribute('aria-expanded',on);
+  if(on){ const t=new Date(); if(!calSel||parse(calSel).getMonth()!==view.getMonth()) calSel=(t.getFullYear()===view.getFullYear()&&t.getMonth()===view.getMonth())?ymd(t):null; renderCal(); }
+}
+$('calBtn').addEventListener('click',e=>{ e.stopPropagation(); openCal($('cal').hidden); });
+$('calClose').addEventListener('click',()=>openCal(false));
+$('calPrev').addEventListener('click',()=>{ view=new Date(view.getFullYear(),view.getMonth()-1,1); calSel=null; render(); });
+$('calNext').addEventListener('click',()=>{ view=new Date(view.getFullYear(),view.getMonth()+1,1); calSel=null; render(); });
+$('cal').addEventListener('keydown',e=>{ if(e.key==='Escape'){ openCal(false); $('calBtn').focus(); } });
+document.addEventListener('click',e=>{
+  if($('cal').hidden) return;
+  if(e.target.closest('#cal,#calBtn,#ov')) return;
+  if(!document.body.contains(e.target)) return;   // clicked item was redrawn
+  openCal(false);
+});
+$('calGrid').addEventListener('click',e=>{ const b=e.target.closest('[data-day]'); if(!b) return; calSel=b.dataset.day; renderCal(); });
+$('calDay').addEventListener('click',e=>{
+  const b=e.target.closest('[data-addday]'); if(!b) return;
+  const d=b.dataset.addday; openForm('expense'); $('fdate').value=d; drawHint();
+});
+
 // ---------- 6. Buttons ----------
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),2200); }
 $('prev').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render();});
@@ -617,17 +699,42 @@ function drawForm(keepDate){
   $('fcats').innerHTML = list.map(c=>`<button type="button" class="chip${c.id===F.cat?' on':''}" data-chip="${c.id}" aria-pressed="${c.id===F.cat}">${esc(c.name)}</button>`).join('');
   const gig=isGig(F.cat);
   $('fgig').style.display = gig?'grid':'none';
-  const labels={salary:'Pay date',parttime:'Pay date'};
-  $('fdatel').textContent = gig ? 'Which week? (pick any day in it)' : (labels[F.cat]||'Date');
+  const labels={salary:'Pay day',parttime:'Pay day'};
+  $('fdatel').textContent = gig ? 'Or pick any day in the week' : (labels[F.cat]||'Day');
   if(!keepDate) $('fdate').value = gig ? lastSunday() : ymd(new Date());
   $('famt').placeholder = gig ? 'Total for the week' : '0.00';
   drawHint();
 }
+function drawWeeks(){
+  const v=$('fdate').value, sel=v?ymd(weekOf(v).mon):'';
+  const thisMon=weekOf(ymd(new Date())).mon;
+  const short=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  let h='', found=false;
+  for(let k=0;k<8;k++){
+    const mon=new Date(thisMon.getFullYear(),thisMon.getMonth(),thisMon.getDate()-7*k), sun=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+6);
+    const id=ymd(mon), on=id===sel; if(on) found=true;
+    const name=k===0?'This week':k===1?'Last week':k+' weeks ago';
+    h+=`<button type="button" class="chip${on?' on':''}" data-week="${id}" aria-pressed="${on}">${name}<small>${short(mon)} – ${short(sun)}</small></button>`;
+  }
+  if(sel && !found){ const w=weekOf(v); h=`<button type="button" class="chip on" data-week="${sel}" aria-pressed="true">Picked week<small>${short(w.mon)} – ${short(w.sun)}</small></button>`+h; }
+  $('fweeks').innerHTML=h;
+  const on=$('fweeks').querySelector('.on'); if(on) on.scrollIntoView({block:'nearest',inline:'nearest'});
+}
 function drawHint(){
   const v=$('fdate').value;
-  if(isGig(F.cat) && v){ const w=weekOf(v); $('fdatehint').textContent=`Week of ${fmt(w.mon)} – ${fmt(w.sun)}. Counted on ${fmt(w.sun)}.`; }
+  if(isGig(F.cat) && v){ const w=weekOf(v); $('fdatehint').textContent=`Weekly total for ${fmt(w.mon)} – ${fmt(w.sun)}. Counted on ${fmt(w.sun)}.`; }
   else $('fdatehint').textContent='';
+  drawWeeks();
 }
+$('fweeks').addEventListener('click',e=>{
+  const b=e.target.closest('[data-week]'); if(!b) return;
+  const mon=parse(b.dataset.week), today=new Date(), t=ymd(today);
+  let d;
+  if(isGig(F.cat)) d=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+6);          // gig: Sunday of that week
+  else { const cur=$('fdate').value?parse($('fdate').value):today; const dow=(cur.getDay()+6)%7; d=new Date(mon.getFullYear(),mon.getMonth(),mon.getDate()+dow); } // same weekday
+  let ds=ymd(d); if(ds>t && ymd(mon)<=t) ds=t;   // don't jump into the future in this week
+  $('fdate').value=ds; drawHint();
+});
 function openForm(type,cat){
   F.editId=null; F.type=type||'income'; F.cat=cat||(F.type==='income'?'salary':'food');
   ['famt','fmiles','fhours','fnote'].forEach(id=>$(id).value='');
