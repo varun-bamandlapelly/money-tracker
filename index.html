@@ -47,6 +47,10 @@ h2{margin:0;font-size:16px;font-weight:600}
 .bdsec{display:flex;justify-content:space-between;font-weight:600;font-size:14px;margin-top:6px}
 .bdtot{display:flex;justify-content:space-between;font-weight:700;font-size:17px;border-top:2px solid var(--ink);padding-top:10px}
 .split b{font-size:20px;font-weight:700;white-space:nowrap}
+.wknav{display:flex;align-items:center;gap:6px;margin-left:auto;margin-right:12px}
+.wkb{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;line-height:1;padding:0}
+.wkl{font-size:13px;font-weight:600;color:var(--muted);min-width:96px;text-align:center;white-space:nowrap}
+@media (max-width:600px){.wknav{gap:4px;margin-right:6px}.wkb{width:32px;height:32px}.wkl{min-width:0;font-size:12px}}
 .lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:900px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -273,18 +277,18 @@ details summary{cursor:pointer;padding:6px 0}
     </div>
 
     <section class="sec">
-      <div class="sech"><h2>Spending</h2><button class="link" data-add="expense">+ Add</button></div>
+      <div class="sech"><h2>Spending</h2><div class="wknav"><button type="button" class="wkb" data-wk="exp" data-dir="-1" aria-label="Previous week">‹</button><span class="wkl" id="wkl-exp"></span><button type="button" class="wkb" data-wk="exp" data-dir="1" aria-label="Next week">›</button></div><button class="link" data-add="expense">+ Add</button></div>
       <div class="tiles" id="tiles"></div>
     </section>
 
     <section class="sec">
-      <div class="sech"><h2>Repayments</h2><button class="link" data-add="repay">+ Add</button></div>
+      <div class="sech"><h2>Repayments</h2><div class="wknav"><button type="button" class="wkb" data-wk="rep" data-dir="-1" aria-label="Previous week">‹</button><span class="wkl" id="wkl-rep"></span><button type="button" class="wkb" data-wk="rep" data-dir="1" aria-label="Next week">›</button></div><button class="link" data-add="repay">+ Add</button></div>
       <div class="box" id="repayList"></div>
     </section>
 
     <div class="duo">
       <section class="sec">
-        <div class="sech"><h2>Earnings</h2><button class="link" data-add="income">+ Add</button></div>
+        <div class="sech"><h2>Earnings</h2><div class="wknav"><button type="button" class="wkb" data-wk="inc" data-dir="-1" aria-label="Previous week">‹</button><span class="wkl" id="wkl-inc"></span><button type="button" class="wkb" data-wk="inc" data-dir="1" aria-label="Next week">›</button></div><button class="link" data-add="income">+ Add</button></div>
         <div class="box" id="earnList"></div>
       </section>
       <section class="sec recent">
@@ -327,7 +331,7 @@ details summary{cursor:pointer;padding:6px 0}
       </div>
       <section class="card" id="debtCard">
         <h2>What you owe</h2>
-        <p class="muted" style="margin:0">What you owe updates by itself: repayments lower it, and spending with "Paid with" set to a card raises it. To correct a balance, type the new amount and tap Update balances. Boxes you leave empty are not changed.</p>
+        <p class="muted" style="margin:0">What you owe updates by itself: repayments lower it, and spending with "Paid with" set to a card raises it, for entries dated in the current week. Entries you add later for a past week do not change it. To correct a balance, type the new amount and tap Update balances. Empty boxes are not changed.</p>
         <form id="debtForm"><div id="debtRows"></div><button class="btn pri" type="submit" style="width:100%;margin-top:10px">Update balances</button></form>
       </section>
       <section class="card"><h2>Repayment accounts</h2><div id="catRep"></div>
@@ -550,29 +554,35 @@ function render(){
     $('budget').innerHTML=`<div class="bl"><span>Budget ${money(S.budget)}</span><span>${msg}</span></div><div class="bt"><i style="width:${Math.min(100,pct*100)}%;background:${col}"></i></div>`;
   } else $('budget').innerHTML='';
 
+  // Week shown in each section (Spending / Repayments / Earnings)
+  const vk=y+'-'+m;
+  if(secWk._view!==vk){ secWk._view=vk; const t=new Date(); const base=(t.getFullYear()===y&&t.getMonth()===m)?ymd(t):ymd(new Date(y,m,1)); ['exp','rep','inc'].forEach(k=>secWk[k]=monOf(base)); }
+  const inWeek=k=>{ const a=secWk[k], b=ymd(weekOf(a).sun); return entries.filter(e=>e.date>=a&&e.date<=b); };
+  const wkExp=inWeek('exp').filter(e=>e.type==='expense'), wkRp=inWeek('rep').filter(e=>e.type==='repay'), wkInc=inWeek('inc').filter(e=>e.type==='income');
+  const thisMon=monOf(ymd(new Date()));
+  ['exp','rep','inc'].forEach(k=>{ const w=weekOf(secWk[k]); const f=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
+    $('wkl-'+k).textContent = secWk[k]===thisMon ? 'This week' : secWk[k]===monOf(ymd(new Date(Date.now()-7*864e5))) ? 'Last week' : f(w.mon)+' – '+f(w.sun); });
+
   // Spending tiles
-  $('tiles').innerHTML = EXPENSE.map(c=>`<button class="tile" data-cat="${c.id}" data-type="expense" aria-label="Add ${esc(c.name)}"><span>${esc(c.name)}</span><b>${money(sum(exp.filter(e=>e.cat===c.id)))}</b></button>`).join('');
+  $('tiles').innerHTML = EXPENSE.map(c=>`<button class="tile" data-cat="${c.id}" data-type="expense" aria-label="Add ${esc(c.name)}"><span>${esc(c.name)}</span><b>${money(sum(wkExp.filter(e=>e.cat===c.id)))}</b></button>`).join('');
 
   // Repayments, grouped (Loan, Credit card, …)
   const groups=[...new Set(REPAY.map(c=>c.group||'Other'))];
   $('repayList').innerHTML = groups.map(g=>{
     const cats=REPAY.filter(c=>(c.group||'Other')===g);
     const curs=[...new Set(cats.map(c=>c.currency||'USD'))];
-    const gt=sum(rp.filter(e=>cats.some(c=>c.id===e.cat)));
+    const gt=sum(wkRp.filter(e=>cats.some(c=>c.id===e.cat)));
     return `<div class="grp"><span>${esc(g==='Credit card'?'Credit cards':g)}</span><span>${gt&&curs.length===1?'−'+fmtC(gt,curs[0]):''}</span></div>`+cats.map(c=>{
-      const list=rp.filter(e=>e.cat===c.id), n=list.length, ow=owed(c.id), cc=c.currency||'USD';
-      const sub=(n?n+' '+(n===1?'payment':'payments')+' this month':'No payment yet this month')+(ow?` · owe ${fmtC(ow.owed,cc)}`:'');
+      const list=wkRp.filter(e=>e.cat===c.id), n=list.length, ow=owed(c.id), cc=c.currency||'USD';
+      const sub=(n?n+' '+(n===1?'payment':'payments'):'No payment')+(ow?` · owe ${fmtC(ow.owed,cc)}`:'');
       return `<div class="row tap" data-cat="${c.id}" data-type="repay" title="Add ${esc(c.name)} payment"><div class="ic rep">${esc(c.name[0]||'?')}</div><div class="grow"><span>${esc(c.name)}</span><small>${sub}</small></div><span class="amt rep">${n?'−'+fmtC(sum(list),cc):fmtC(0,cc)}</span></div>`;
     }).join('');
   }).join('') || '<div class="empty">No repayment accounts. Add them in Settings.</div>';
 
   // Earnings list with details
   $('earnList').innerHTML = INCOME.map(c=>{
-    const list=inc.filter(e=>e.cat===c.id); const n=list.length;
-    let sub;
-    if(c.gig){
-      sub = n ? `Weekly · ${n} ${n===1?'week':'weeks'}` : 'Weekly · no entries yet';
-    } else sub = c.every+(n?` · ${n} ${n===1?'entry':'entries'}`:'');
+    const list=wkInc.filter(e=>e.cat===c.id); const n=list.length;
+    const sub = (c.every||'') + (n ? ` · ${n} ${n===1?'entry':'entries'}` : ' · nothing yet');
     return `<div class="row tap" data-cat="${c.id}" data-type="income" title="Add ${esc(c.name)}"><div class="ic">${esc(c.name[0]||'?')}</div><div class="grow"><span>${esc(c.name)}</span><small>${sub}</small></div><span class="amt pos">+${money(sum(list))}</span></div>`;
   }).join('');
 
@@ -672,8 +682,23 @@ function moves(id,asOf){
 // What you owe = base + ALL spending paid with that card - ALL repayments to it (any date).
 // "base" is worked out when you press Update balances, so that at that moment it equals the number you typed.
 const r2 = n => Math.round(n*100)/100;
+// Rule: an entry changes what you owe only if it is dated in the week it was entered (or later),
+// and not before the week you last updated that balance. Late entries for past weeks are ignored.
+const monOf = ds => ymd(weekOf(ds).mon);
+const createdDay = e => e.createdAt ? ymd(new Date(e.createdAt)) : e.date;
+const countsForDebt = (e,setOn) => e.date >= monOf(setOn) && monOf(e.date) >= monOf(createdDay(e));
+function movesV3(id,setOn){
+  const l=entries.filter(e=>countsForDebt(e,setOn));
+  return { added:r2(l.filter(e=>e.type==='expense'&&e.paidWith===id).reduce((t,e)=>t+Number(e.amount),0)),
+           paid:r2(l.filter(e=>e.type==='repay'&&e.cat===id).reduce((t,e)=>t+Number(e.amount),0)) };
+}
 function owed(id){
-  const d=S.debt&&S.debt[id]; if(!d||!Number.isFinite(Number(d.start))) return null;
+  const d=S.debt&&S.debt[id]; if(!d) return null;
+  if(d.v===3){
+    const m=movesV3(id,d.setOn), added=r2(m.added-(d.bA||0)), paid=r2(m.paid-(d.bP||0));
+    return {start:d.entered, setOn:d.setOn, added:Math.max(0,added), paid:Math.max(0,paid), owed:Math.max(0,r2(d.entered+added-paid))};
+  }
+  if(!Number.isFinite(Number(d.start))) return null;
   const typed=d.entered!=null?d.entered:d.start;
   if(d.v===2){
     const all=moves(id,'');
@@ -684,15 +709,19 @@ function owed(id){
   const {added,paid}=moves(id,asOf);
   return {start:typed, setOn:d.setOn||asOf, added:Math.max(0,added-(d.addedAtSave||0)), paid:Math.max(0,paid-(d.paidAtSave||0)), owed:Math.max(0,Number(d.start)+added-paid)};
 }
-// Convert balances saved by the older version, keeping what you owe exactly the same.
+// Convert balances saved by older versions: keep what you owe, minus late entries for past weeks
+// that were added after the balance was set (those no longer count).
 function migrateDebt(){
   let changed=false;
   Object.keys(S.debt||{}).forEach(id=>{
-    const d=S.debt[id]; if(!d||d.v===2) return;
+    const d=S.debt[id]; if(!d||d.v===3) return;
     const o=owed(id); if(!o) return;
-    const all=moves(id,'');
-    S.debt[id]={v:2, start:r2(o.owed-all.added+all.paid), entered:o.start, setOn:o.setOn||ymd(new Date()),
-      addedAtSave:r2(all.added-o.added), paidAtSave:r2(all.paid-o.paid)};
+    const setOn=o.setOn||ymd(new Date());
+    const late=entries.filter(e=>createdDay(e)>setOn && monOf(e.date)<monOf(createdDay(e)));
+    const remA=late.filter(e=>e.type==='expense'&&e.paidWith===id).reduce((t,e)=>t+Number(e.amount),0);
+    const remP=late.filter(e=>e.type==='repay'&&e.cat===id).reduce((t,e)=>t+Number(e.amount),0);
+    const m=movesV3(id,setOn);
+    S.debt[id]={v:3, entered:o.start, setOn, bA:r2(m.added-(o.added-remA)), bP:r2(m.paid-(o.paid-remP))};
     changed=true;
   });
   if(changed) saveS();
@@ -735,8 +764,8 @@ $('debtForm').addEventListener('submit',e=>{
     const id=inp.dataset.dstart, raw=inp.value.replace(/[$₹,\s]/g,'');
     if(raw==='') return;                                   // blank box: keep what is saved
     const v=r2(parseFloat(raw)); if(!(v>=0)) return;
-    const all=moves(id,'');
-    nd[id]={v:2, start:r2(v-all.added+all.paid), entered:v, setOn:ymd(new Date()), addedAtSave:all.added, paidAtSave:all.paid};
+    const today=ymd(new Date()), m=movesV3(id,today);
+    nd[id]={v:3, entered:v, setOn:today, bA:m.added, bP:m.paid};
     done.push(NAMES[id]||id);
   });
   if(!done.length){ toast('Type a new balance in at least one box'); return; }
@@ -850,11 +879,16 @@ document.addEventListener('click',e=>{
   if(!document.body.contains(e.target)) return;   // clicked item was redrawn
   openCal(false);
 });
-$('calGrid').addEventListener('click',e=>{ const b=e.target.closest('[data-day]'); if(!b) return; calSel=b.dataset.day; renderCal(); });
+$('calGrid').addEventListener('click',e=>{ const b=e.target.closest('[data-day]'); if(!b) return; calSel=b.dataset.day;
+  ['exp','rep','inc'].forEach(k=>secWk[k]=monOf(calSel)); render(); });
 $('calDay').addEventListener('click',e=>{
   const b=e.target.closest('[data-addday]'); if(!b) return;
   const d=b.dataset.addday; openForm('expense'); $('fdate').value=d; drawHint();
 });
+
+// ---------- 5g. Week shown in each home section ----------
+const secWk={_view:null, exp:null, rep:null, inc:null};
+function moveWeek(k,dir){ const w=weekOf(secWk[k]).mon; secWk[k]=ymd(new Date(w.getFullYear(),w.getMonth(),w.getDate()+7*dir)); render(); }
 
 // ---------- 5f. Bank / Cash breakdown ----------
 let bdWhich=null;
@@ -1030,6 +1064,7 @@ $('form').addEventListener('keydown',e=>{ if(e.key==='Escape') closeForm(); });
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,.row.tap'); if(!b) return;
+  if(b.dataset.wk){ moveWeek(b.dataset.wk, Number(b.dataset.dir)); return; }
   if(b.dataset.bd){ openBreakdown(b.dataset.bd); return; }
   if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); openEdit(b.dataset.edit); return; }
   if(b.hasAttribute('data-paid')){ F.paid=b.dataset.paid; drawPaid(); return; }
