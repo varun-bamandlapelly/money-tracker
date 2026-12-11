@@ -41,7 +41,11 @@ h2{margin:0;font-size:16px;font-weight:600}
 .bal span{font-size:13px;color:#dbeafe}
 .bal .big{font-size:clamp(32px,6vw,44px);font-weight:700;letter-spacing:-.5px;color:#fff;line-height:1.1}
 .split{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
-.split div{background:rgba(255,255,255,.2);border-radius:12px;padding:10px 12px;display:flex;flex-direction:column}
+.split .splitb{background:rgba(255,255,255,.2);border:0;border-radius:12px;padding:10px 12px;display:flex;flex-direction:column;align-items:flex-start;color:#fff;text-align:left;cursor:pointer}
+.split .splitb:hover{background:rgba(255,255,255,.28)}
+.split .splitb span{font-size:13px;color:#dbeafe}
+.bdsec{display:flex;justify-content:space-between;font-weight:600;font-size:14px;margin-top:6px}
+.bdtot{display:flex;justify-content:space-between;font-weight:700;font-size:17px;border-top:2px solid var(--ink);padding-top:10px}
 .split b{font-size:20px;font-weight:700;white-space:nowrap}
 .lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
@@ -249,8 +253,8 @@ details summary{cursor:pointer;padding:6px 0}
       <div class="bal">
         <div><span>Left this month</span><div class="big" id="left">$0.00</div></div>
         <div class="split">
-          <div><span>In bank</span><b id="leftBank">$0</b></div>
-          <div><span>Cash</span><b id="leftCash">$0</b></div>
+          <button type="button" class="splitb" data-bd="bank" aria-label="See how In bank is calculated"><span>In bank ›</span><b id="leftBank">$0</b></button>
+          <button type="button" class="splitb" data-bd="cash" aria-label="See how Cash is calculated"><span>Cash ›</span><b id="leftCash">$0</b></button>
         </div>
         <small class="lefthow" id="leftHow"></small>
         <div class="stats">
@@ -402,6 +406,14 @@ details summary{cursor:pointer;padding:6px 0}
     <button class="btn pri" type="button" id="unlockBtn" style="width:100%">Unlock with Face ID</button>
     <p class="err" id="lockErr" role="alert"></p>
     <button class="link" type="button" id="lockPw">Sign in with password instead</button>
+  </div>
+</div>
+
+<div class="ov" id="bdOv">
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="bdTitle">
+    <div class="shead"><h2 id="bdTitle">In bank this month</h2><button type="button" class="ibtn" id="bdClose" aria-label="Close">×</button></div>
+    <p class="muted" style="margin:0" id="bdSub"></p>
+    <div id="bdBody"></div>
   </div>
 </div>
 
@@ -582,6 +594,7 @@ function render(){
   $('wk').innerHTML = weeks.map(w=>`<span>${w.s}–${w.e}</span>`).join('');
 
   renderHistory(inMonth);
+  if(typeof renderBreakdown==='function') renderBreakdown();
   if(typeof renderCal==='function') renderCal();
   renderReports(y,m,inMonth);
 
@@ -843,6 +856,33 @@ $('calDay').addEventListener('click',e=>{
   const d=b.dataset.addday; openForm('expense'); $('fdate').value=d; drawHint();
 });
 
+// ---------- 5f. Bank / Cash breakdown ----------
+let bdWhich=null;
+function renderBreakdown(){
+  if(!bdWhich) return;
+  const v=bdWhich, y=view.getFullYear(), m=view.getMonth();
+  const inMonth=entries.filter(e=>{const d=parse(e.date);return d.getFullYear()===y&&d.getMonth()===m;});
+  const sum=l=>l.reduce((t,e)=>t+Number(e.amount),0);
+  const groups=[
+    ['Money in', inMonth.filter(e=>e.type==='income'&&viaOf(e)===v), '+'],
+    ['Spending', inMonth.filter(e=>e.type==='expense'&&viaOf(e)===v), '−'],
+    ['Repayments', inMonth.filter(e=>e.type==='repay'&&curOf(e.cat)==='USD'&&viaOf(e)===v), '−'],
+  ];
+  const total=sum(groups[0][1])-sum(groups[1][1])-sum(groups[2][1]);
+  $('bdTitle').textContent=(v==='bank'?'In bank':'Cash')+' · '+view.toLocaleDateString('en-US',{month:'long',year:'numeric'});
+  $('bdSub').textContent=`Every entry this month marked ${v==='bank'?'Bank / debit':'Cash'}. Tap one to fix it.`+(v==='bank'?' Entries saved before the Bank/Cash split count as Bank (income: salary only).':'');
+  const row=(e,sg)=>{ const d=parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+    return `<div class="row tap rec" data-edit="${esc(e.id)}" title="Edit"><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${d}${e.paidWith?'':' · not chosen, counted as '+(v==='bank'?'Bank':'Cash')}${e.note?' · '+esc(e.note):''}</small></div><span class="amt ${sg==='+'?'pos':'neg'}">${sg}${money(Number(e.amount),true)}</span></div>`; };
+  $('bdBody').innerHTML=groups.map(([name,list,sg])=>`<div class="bdsec"><span>${name} (${list.length})</span><span class="${sg==='+'?'pos':'neg'}">${sg}${money(sum(list),true)}</span></div>`
+    +`<div class="box">${list.length?list.sort((a,b)=>a.date.localeCompare(b.date)).map(e=>row(e,sg)).join(''):'<div class="empty">None</div>'}</div>`).join('')
+    +`<div class="bdtot" style="margin-top:14px"><span>${v==='bank'?'In bank':'Cash'} left</span><span>${(total<0?'−':'')+money(Math.abs(total),true)}</span></div>`;
+}
+function openBreakdown(v){ bdWhich=v; renderBreakdown(); $('bdOv').classList.add('open'); }
+function closeBreakdown(){ bdWhich=null; $('bdOv').classList.remove('open'); }
+$('bdClose').addEventListener('click',closeBreakdown);
+$('bdOv').addEventListener('click',e=>{ if(e.target===$('bdOv')) closeBreakdown(); });
+$('bdOv').addEventListener('keydown',e=>{ if(e.key==='Escape') closeBreakdown(); });
+
 // ---------- 6. Buttons ----------
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),2200); }
 $('prev').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render();});
@@ -990,7 +1030,8 @@ $('form').addEventListener('keydown',e=>{ if(e.key==='Escape') closeForm(); });
 
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,.row.tap'); if(!b) return;
-  if(b.dataset.edit){ openEdit(b.dataset.edit); return; }
+  if(b.dataset.bd){ openBreakdown(b.dataset.bd); return; }
+  if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); openEdit(b.dataset.edit); return; }
   if(b.hasAttribute('data-paid')){ F.paid=b.dataset.paid; drawPaid(); return; }
   if(catClick(b)){ renderSettings(); return; }
   if(b.dataset.hf){ hfilter=b.dataset.hf; render(); return; }
