@@ -489,10 +489,11 @@ function save(){ try { localStorage.setItem(KEY, JSON.stringify(entries)); } cat
 
 // ---------- 3. Helpers ----------
 const $ = id => document.getElementById(id);
-const fmtC = (n,c,cents) => n.toLocaleString(c==='INR'?'en-IN':'en-US',{style:'currency',currency:c||'USD',minimumFractionDigits:cents?2:0,maximumFractionDigits:cents?2:0});
+// Every amount is shown exactly, to the cent (paise for ₹). Sums are rounded to the cent to avoid tiny float errors like 0.1+0.2.
+const fmtC = (n,c) => (Math.round(Number(n)*100)/100).toLocaleString(c==='INR'?'en-IN':'en-US',{style:'currency',currency:c||'USD',minimumFractionDigits:2,maximumFractionDigits:2});
 const curOf = id => ((S.repay||[]).find(c=>c.id===id)||{}).currency||'USD';
 const amtOf = (e,cents=true) => fmtC(Number(e.amount), e.type==='repay'?curOf(e.cat):'USD', cents);
-const money = (n,cents) => n.toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits:cents?2:0,maximumFractionDigits:cents?2:0});
+const money = n => fmtC(n,'USD');
 const pad = n => String(n).padStart(2,'0');
 const ymd = d => d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const parse = s => { const [y,m,d]=s.split('-').map(Number); return new Date(y,m-1,d); };
@@ -548,7 +549,7 @@ function render(){
   $('leftBank').textContent = sgn(leftBank);
   $('leftCash').textContent = sgn(leftCash);
   $('leftHow').textContent = cardSpent ? `${money(cardSpent)} spent on credit cards this month is not taken out yet. It is in What you owe until you pay the card.` : '';
-  $('saved').textContent = earned>0 ? Math.round(left/earned*100)+'%' : '—';
+  $('saved').textContent = earned>0 ? (left/earned*100).toFixed(1)+'%' : '—';
   if(S.budget>0){
     const pct=spent/S.budget, col=pct>1?'#fca5a5':pct>=.8?'#fdba74':'#86efac';
     const msg=pct>1?`<b>Over budget by ${money(spent-S.budget)}</b>`:pct>=.8?`<b>Careful: ${money(S.budget-spent)} left</b>`:`${money(S.budget-spent)} left`;
@@ -652,8 +653,8 @@ function renderReports(y,m,inMonth){
     const rows=cats.map(c=>({c,v:sum(cur.filter(e=>e.cat===c.id)),p:sum(prev.filter(e=>e.cat===c.id))})).sort((a,b)=>b.v-a.v);
     const topBy={}; rows.forEach(r=>{ const k=cc(r.c); topBy[k]=Math.max(topBy[k]||1,r.v); });
     $(el).innerHTML=rows.map(r=>{ const k=cc(r.c), tot=totBy[k], top=topBy[k];
-      let ch=''; if(r.p>0){const pc=Math.round((r.v-r.p)/r.p*100); if(pc) ch=`<span class="${(pc>0)===(type==='expense')?'up':'down'}">${pc>0?'▲':'▼'} ${Math.abs(pc)}%</span> vs ${pm.toLocaleDateString('en-US',{month:'short'})}`; else ch='Same as last month';}
-      return `<div class="hb"><div class="l"><span>${esc(r.c.name)}</span><span>${fmtC(r.v,k,true)}</span></div><div class="t"><i style="width:${r.v/top*100}%;background:${color}"></i></div><small>${tot?Math.round(r.v/tot*100)+'% of total':''}${ch?(tot?' · ':'')+ch:''}</small></div>`;
+      let ch=''; if(r.p>0){const pc=Math.round((r.v-r.p)/r.p*1000)/10; if(pc) ch=`<span class="${(pc>0)===(type==='expense')?'up':'down'}">${pc>0?'▲':'▼'} ${Math.abs(pc)}%</span> vs ${pm.toLocaleDateString('en-US',{month:'short'})}`; else ch='Same as last month';}
+      return `<div class="hb"><div class="l"><span>${esc(r.c.name)}</span><span>${fmtC(r.v,k,true)}</span></div><div class="t"><i style="width:${r.v/top*100}%;background:${color}"></i></div><small>${tot?(r.v/tot*100).toFixed(1)+'% of total':''}${ch?(tot?' · ':'')+ch:''}</small></div>`;
     }).join('');
   };
   bars(EXPENSE,'expense','#fb923c','rSpend','rSpendT');
@@ -772,7 +773,7 @@ $('debtForm').addEventListener('submit',e=>{
   if(!done.length){ toast('Type a new balance in at least one box'); return; }
   S.debt=nd; afterCats(); renderSettings(); toast('Updated: '+done.join(', '));
 });
-$('budForm').addEventListener('submit',e=>{e.preventDefault();const v=parseFloat($('budIn').value.replace(/[$,\s]/g,''));S.budget=v>0?Math.round(v):0;afterCats();toast(S.budget?'Budget set to '+money(S.budget):'Budget turned off');});
+$('budForm').addEventListener('submit',e=>{e.preventDefault();const v=parseFloat($('budIn').value.replace(/[$,\s]/g,''));S.budget=v>0?Math.round(v*100)/100:0;afterCats();toast(S.budget?'Budget set to '+money(S.budget):'Budget turned off');});
 document.querySelectorAll('[data-addcat]').forEach(f=>f.addEventListener('submit',e=>{
   e.preventDefault(); const inp=f.querySelector('input'); const name=inp.value.trim(); if(!name) return;
   const type=f.dataset.addcat;
