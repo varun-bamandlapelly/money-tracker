@@ -51,6 +51,11 @@ h2{margin:0;font-size:16px;font-weight:600}
 .wkb{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;line-height:1;padding:0}
 .wkl{font-size:13px;font-weight:600;color:var(--muted);min-width:96px;text-align:center;white-space:nowrap}
 @media (max-width:600px){.wknav{gap:4px;margin-right:6px}.wkb{width:32px;height:32px}.wkl{min-width:0;font-size:12px}}
+.nowrow{display:flex;flex-direction:column;gap:6px}
+.nowlbl{font-size:13px;color:#dbeafe;font-weight:600}
+.split .splitb.now{background:rgba(255,255,255,.95);color:#1e3a8a}
+.split .splitb.now span{color:#475569}
+.split .splitb.now:hover{background:#fff}
 .cnvrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .cnvbtn{height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;font-weight:600;font-size:14px}
 .cnvbtn:hover{background:rgba(255,255,255,.22)}
@@ -263,8 +268,15 @@ details summary{cursor:pointer;padding:6px 0}
       <div class="bal">
         <div><span>Left this month</span><div class="big" id="left">$0.00</div></div>
         <div class="split">
-          <button type="button" class="splitb" data-bd="bank" aria-label="See how In bank is calculated"><span>In bank ›</span><b id="leftBank">$0</b></button>
-          <button type="button" class="splitb" data-bd="cash" aria-label="See how Cash is calculated"><span>Cash ›</span><b id="leftCash">$0</b></button>
+          <button type="button" class="splitb" data-bd="bank" aria-label="See how In bank is calculated"><span>In bank this month ›</span><b id="leftBank">$0</b></button>
+          <button type="button" class="splitb" data-bd="cash" aria-label="See how Cash is calculated"><span>Cash this month ›</span><b id="leftCash">$0</b></button>
+        </div>
+        <div class="nowrow">
+          <span class="nowlbl">Balance now</span>
+          <div class="split">
+            <button type="button" class="splitb now" data-gobal="1" aria-label="Bank balance now; tap to update"><span>Bank</span><b id="nowBank">Set</b></button>
+            <button type="button" class="splitb now" data-gobal="1" aria-label="Cash on hand now; tap to update"><span>Cash on hand</span><b id="nowCash">Set</b></button>
+          </div>
         </div>
         <div class="cnvrow"><button type="button" class="cnvbtn" id="cnvOpen">⇄ Convert to ₹</button></div>
         <small class="lefthow" id="leftHow"></small>
@@ -336,6 +348,17 @@ details summary{cursor:pointer;padding:6px 0}
         <section class="card"><h2>Money out categories</h2><div id="catOut"></div>
           <form class="addrow" data-addcat="expense"><input class="tin" placeholder="New category, e.g. Phone bill" maxlength="30" aria-label="New money out category"><button class="btn sec" type="submit">Add</button></form></section>
       </div>
+      <section class="card" id="balCard">
+        <h2>Bank &amp; cash balance</h2>
+        <p class="muted" style="margin:0">Type what is in your bank account and your wallet right now, then tap Update. From then on, money in adds to it and spending, card payments and conversions to ₹ take from it, month after month. Empty boxes are not changed.</p>
+        <form id="balForm">
+          <div class="drow"><div class="dname">Bank<small>checking / debit</small></div><div class="dnow"><small>Have now</small><b id="balNowBank">Not set</b></div>
+            <div class="fld money"><input inputmode="decimal" data-bal="bank" placeholder="New balance" aria-label="New bank balance"></div></div>
+          <div class="drow"><div class="dname">Cash<small>in your wallet</small></div><div class="dnow"><small>Have now</small><b id="balNowCash">Not set</b></div>
+            <div class="fld money"><input inputmode="decimal" data-bal="cash" placeholder="New balance" aria-label="New cash balance"></div></div>
+          <button class="btn pri" type="submit" style="width:100%;margin-top:10px">Update balances</button>
+        </form>
+      </section>
       <section class="card" id="debtCard">
         <h2>What you owe</h2>
         <p class="muted" style="margin:0">What you owe updates by itself: repayments lower it, and spending with "Paid with" set to a card raises it, for entries dated in the current week. Entries you add later for a past week do not change it. To correct a balance, type the new amount and tap Update balances. Empty boxes are not changed.</p>
@@ -503,6 +526,7 @@ function syncCats(){
   if(!Array.isArray(S.repay)) S.repay=DEFAULT_REPAY.map(c=>({...c}));
   S.repay.forEach(c=>{ if(c.id==='loanind' && !c.currency) c.currency='INR'; });
   if(!S.debt || typeof S.debt!=='object') S.debt={};
+  if(!S.bal || typeof S.bal!=='object') S.bal={};
   INCOME=S.income.filter(c=>!c.hidden); EXPENSE=S.expense.filter(c=>!c.hidden); REPAY=S.repay.filter(c=>!c.hidden);
   NAMES=Object.fromEntries([...S.income,...S.expense,...S.repay].map(c=>[c.id,c.name]));
   NAMES.toinr='Converted to ₹';
@@ -579,6 +603,9 @@ function render(){
   $('leftBank').textContent = sgn(leftBank);
 
   $('leftCash').textContent = sgn(leftCash);
+  const nb=balNow('bank'), nc=balNow('cash');
+  $('nowBank').textContent = nb==null ? 'Tap to set' : sgnMoney(nb);
+  $('nowCash').textContent = nc==null ? 'Tap to set' : sgnMoney(nc);
   $('leftHow').textContent = cardSpent ? `${money(cardSpent)} spent on credit cards this month is not taken out yet. It is in What you owe until you pay the card.` : '';
   $('saved').textContent = earned>0 ? (left/earned*100).toFixed(1)+'%' : '—';
   if(S.budget>0){
@@ -786,6 +813,10 @@ function renderSettings(){
       +(hid.length?`<div class="hidden-cats">Removed: `+hid.map(c=>`${esc(c.name)} <button type="button" data-restorecat="${c.id}" data-ctype="${type}">Bring back</button>`).join(' · ')+'</div>':'');
   };
   block('income','catIn'); block('expense','catOut'); block('repay','catRep');
+  const bb=balNow('bank'), bc=balNow('cash');
+  $('balNowBank').textContent = bb==null?'Not set':sgnMoney(bb);
+  $('balNowCash').textContent = bc==null?'Not set':sgnMoney(bc);
+  document.querySelectorAll('[data-bal]').forEach(i=>i.value='');
   const today=ymd(new Date());
   $('debtRows').innerHTML=REPAY.map(c=>{ const cc=c.currency||'USD', inr=cc==='INR', o=owed(c.id);
     return `<div class="drow"><div class="dname">${esc(c.name)}<small>${esc(c.group||'')}${inr?' · in ₹ INR':''}</small></div>
@@ -793,6 +824,17 @@ function renderSettings(){
       <div class="fld money${inr?' inr':''}"><input inputmode="decimal" data-dstart="${c.id}" value="" placeholder="New balance" aria-label="New balance for ${esc(c.name)}"></div></div>`; }).join('');
 }
 function afterCats(){ saveS(); syncCats(); render(); }
+$('balForm').addEventListener('submit',e=>{
+  e.preventDefault(); const done=[]; const today=ymd(new Date());
+  document.querySelectorAll('[data-bal]').forEach(inp=>{
+    const v=inp.dataset.bal, raw=inp.value.replace(/[$,\s]/g,'').replace('−','-'); if(raw==='') return;
+    const n=r2(parseFloat(raw)); if(!Number.isFinite(n)) return;
+    S.bal[v]={entered:n, setOn:today, base:netVia(v,today)};
+    done.push(v==='bank'?'Bank':'Cash');
+  });
+  if(!done.length){ toast('Type a new balance in at least one box'); return; }
+  afterCats(); renderSettings(); toast('Updated: '+done.join(', '));
+});
 $('debtForm').addEventListener('submit',e=>{
   e.preventDefault(); const nd={...S.debt}, done=[];
   document.querySelectorAll('[data-dstart]').forEach(inp=>{
@@ -958,6 +1000,16 @@ document.addEventListener('click',e=>{
   const i=e.target.closest && e.target.closest('input[type=date]');
   if(i && typeof i.showPicker==='function'){ try{ i.showPicker(); }catch(err){} }
 });
+
+// ---------- 5j. Real Bank and Cash balances ----------
+// Balance = what you typed + everything that moved that money since (same rule as What you owe:
+// entries dated in the week they were entered, or later; late entries for past weeks don't change it).
+function netVia(v,setOn){
+  const l=entries.filter(e=>countsForDebt(e,setOn) && viaOf(e)===v && !(e.type==='repay'&&curOf(e.cat)!=='USD'));
+  return r2(l.reduce((t,e)=>t+(e.type==='income'?1:-1)*Number(e.amount),0));
+}
+function balNow(v){ const b=S.bal&&S.bal[v]; if(!b) return null; return r2(b.entered + netVia(v,b.setOn) - b.base); }
+const sgnMoney = n => (n<0?'−':'')+money(Math.abs(n));
 
 // ---------- 5i. Reports: conversions to ₹ ----------
 function renderConversions(y,m){
@@ -1200,6 +1252,7 @@ $('form').addEventListener('keydown',e=>{ if(e.key==='Escape') closeForm(); });
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,.row.tap'); if(!b) return;
   if(b.dataset.wk){ moveWeek(b.dataset.wk, Number(b.dataset.dir)); return; }
+  if(b.dataset.gobal){ go('settings'); setTimeout(()=>$('balCard').scrollIntoView({block:'start'}),50); return; }
   if(b.dataset.bd){ openBreakdown(b.dataset.bd); return; }
   if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); const ce=entries.find(x=>x.id===b.dataset.edit);
     if(ce&&ce.type==='convert') openCnv(ce.id); else openEdit(b.dataset.edit); return; }
