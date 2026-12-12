@@ -51,6 +51,11 @@ h2{margin:0;font-size:16px;font-weight:600}
 .wkb{width:36px;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:18px;line-height:1;padding:0}
 .wkl{font-size:13px;font-weight:600;color:var(--muted);min-width:96px;text-align:center;white-space:nowrap}
 @media (max-width:600px){.wknav{gap:4px;margin-right:6px}.wkb{width:32px;height:32px}.wkl{min-width:0;font-size:12px}}
+.cnvrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cnvbtn{height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;font-weight:600;font-size:14px}
+.cnvbtn:hover{background:rgba(255,255,255,.22)}
+.cnvrow small{font-size:12px;color:#dbeafe}
+.amt.cnv{color:#0f766e}.ic.cnv{background:#ccfbf1;color:#0f766e}
 .lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:900px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
@@ -261,6 +266,7 @@ details summary{cursor:pointer;padding:6px 0}
           <button type="button" class="splitb" data-bd="bank" aria-label="See how In bank is calculated"><span>In bank ›</span><b id="leftBank">$0</b></button>
           <button type="button" class="splitb" data-bd="cash" aria-label="See how Cash is calculated"><span>Cash ›</span><b id="leftCash">$0</b></button>
         </div>
+        <div class="cnvrow"><button type="button" class="cnvbtn" id="cnvOpen">⇄ Convert to ₹</button><small id="cnvSum"></small></div>
         <small class="lefthow" id="leftHow"></small>
         <div class="stats">
           <div><span>Earned</span><b id="earned">$0</b></div>
@@ -422,6 +428,22 @@ details summary{cursor:pointer;padding:6px 0}
   </div>
 </div>
 
+<div class="ov" id="cnvOv">
+  <form class="sheet" id="cnvForm" role="dialog" aria-modal="true" aria-labelledby="cnvTitle" novalidate>
+    <div class="shead"><h2 id="cnvTitle">Convert to ₹</h2><button type="button" class="ibtn" id="cnvClose" aria-label="Close">×</button></div>
+    <div class="fld"><label>From</label><div class="chips" id="cnvFrom"></div></div>
+    <div class="fld"><label for="cnvUsd">Dollars converted</label><div class="money"><input id="cnvUsd" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
+      <button type="button" class="link" id="cnvAll" style="align-self:flex-start"></button></div>
+    <div class="fld"><label for="cnvInr">Rupees received (optional)</label><div class="money inr"><input id="cnvInr" inputmode="decimal" autocomplete="off" placeholder="0.00"></div><small id="cnvRate"></small></div>
+    <div class="fld"><label for="cnvDate">Day</label><input type="date" id="cnvDate"></div>
+    <div class="fld"><label for="cnvNote">Note</label><input id="cnvNote" maxlength="80" placeholder="Optional, e.g. sent to family"></div>
+    <p class="muted" style="margin:0">This takes the dollars out of your Cash (or Bank). It is not counted as spending.</p>
+    <p class="err" id="cnvErr" role="alert"></p>
+    <div class="actions"><button type="button" class="btn sec" id="cnvCancel">Cancel</button><button type="submit" class="btn pri" id="cnvSave">Save</button></div>
+    <button type="button" class="btn del" id="cnvDel">Delete this conversion</button>
+  </form>
+</div>
+
 <div class="ov" id="ov">
   <form class="sheet" id="form" role="dialog" aria-modal="true" aria-labelledby="ftitle" novalidate>
     <div class="shead"><h2 id="ftitle">Add entry</h2><button type="button" class="ibtn" id="fclose" aria-label="Close">×</button></div>
@@ -477,6 +499,7 @@ function syncCats(){
   if(!S.debt || typeof S.debt!=='object') S.debt={};
   INCOME=S.income.filter(c=>!c.hidden); EXPENSE=S.expense.filter(c=>!c.hidden); REPAY=S.repay.filter(c=>!c.hidden);
   NAMES=Object.fromEntries([...S.income,...S.expense,...S.repay].map(c=>[c.id,c.name]));
+  NAMES.toinr='Converted to ₹';
 }
 syncCats();
 
@@ -537,7 +560,8 @@ function render(){
   const sum = (list)=>list.reduce((s,e)=>s+Number(e.amount),0);
   const inc = inMonth.filter(e=>e.type==='income'), exp = inMonth.filter(e=>e.type==='expense'), rp = inMonth.filter(e=>e.type==='repay');
   const rpUSD=rp.filter(e=>curOf(e.cat)==='USD');
-  const flow=v => sum(inc.filter(e=>viaOf(e)===v)) - sum(exp.filter(e=>viaOf(e)===v)) - sum(rpUSD.filter(e=>viaOf(e)===v));
+  const cnv=inMonth.filter(e=>e.type==='convert');
+  const flow=v => sum(inc.filter(e=>viaOf(e)===v)) - sum(exp.filter(e=>viaOf(e)===v)) - sum(rpUSD.filter(e=>viaOf(e)===v)) - sum(cnv.filter(e=>viaOf(e)===v));
   const leftBank=flow('bank'), leftCash=flow('cash'), cardSpent=sum(exp.filter(e=>isCardVia(viaOf(e))));
   const earned=sum(inc), spent=sum(exp), repaid=sum(rpUSD), left=leftBank+leftCash;
 
@@ -547,6 +571,8 @@ function render(){
   $('repaid').textContent = money(repaid);
   const sgn=n=>(n<0?'−':'')+money(Math.abs(n));
   $('leftBank').textContent = sgn(leftBank);
+  const cnvInr=cnv.reduce((t,e)=>t+(Number(e.inr)||0),0);
+  $('cnvSum').textContent = cnv.length ? `This month: ${money(sum(cnv))} converted`+(cnvInr?` → ${fmtC(cnvInr,'INR')}`:'') : '';
   $('leftCash').textContent = sgn(leftCash);
   $('leftHow').textContent = cardSpent ? `${money(cardSpent)} spent on credit cards this month is not taken out yet. It is in What you owe until you pay the card.` : '';
   $('saved').textContent = earned>0 ? (left/earned*100).toFixed(1)+'%' : '—';
@@ -621,7 +647,7 @@ function renderHistory(inMonth){
   const inc=sum(inMonth.filter(e=>e.type==='income')), out=sum(inMonth.filter(e=>e.type==='expense'));
   $('hsum').innerHTML=`<div><span>Money in</span><b class="pos">${money(inc,true)}</b></div><div><span>Spent</span><b class="neg">${money(out,true)}</b></div><div><span>Entries</span><b>${inMonth.length}</b></div>`;
   const used=[...new Set(inMonth.map(e=>e.cat))];
-  const filters=[['all','All'],['income','Money in'],['expense','Money out'],['repay','Repayments'],...[...S.income,...S.expense,...S.repay].filter(c=>used.includes(c.id)).map(c=>[c.id,esc(c.name)])];
+  const filters=[['all','All'],['income','Money in'],['expense','Money out'],['repay','Repayments'],['convert','Converted to ₹'],...[...S.income,...S.expense,...S.repay].filter(c=>used.includes(c.id)).map(c=>[c.id,esc(c.name)])];
   if(!filters.some(f=>f[0]===hfilter)) hfilter='all';
   $('hfilters').innerHTML=filters.map(([id,n])=>`<button class="chip${id===hfilter?' on':''}" data-hf="${id}" aria-pressed="${id===hfilter}">${n}</button>`).join('');
   const list=inMonth.filter(e=>hfilter==='all'||e.type===hfilter||e.cat===hfilter).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
@@ -630,9 +656,10 @@ function renderHistory(inMonth){
   $('hlist').innerHTML=Object.keys(groups).map(d=>`<div class="hday">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div><div class="hgrp">`+groups[d].map(e=>{
     const pos=e.type==='income', rp=e.type==='repay'; const bits=[];
     if(e.weekStart) bits.push('Week of '+parse(e.weekStart).toLocaleDateString('en-US',{month:'short',day:'numeric'})+' – '+parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}));
-    bits.push((e.type==='income'?'Received in ':e.type==='repay'?'Paid from ':'Paid with ')+esc(viaLabel(e)));
+    bits.push((e.type==='income'?'Received in ':e.type==='repay'||e.type==='convert'?'From ':'Paid with ')+esc(viaLabel(e)));
+    if(e.type==='convert'&&e.inr) bits.push('got '+fmtC(e.inr,'INR'));
     if(e.note) bits.push(esc(e.note)); if(e.sample) bits.push('sample');
-    return `<button class="hrow" data-edit="${esc(e.id)}"><div class="ic${rp?' rep':''}" style="${pos||rp?'':'background:#ffedd5;color:var(--out)'}">${esc((NAMES[e.cat]||'?')[0])}</div><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${bits.join(' · ')||'&nbsp;'}</small></div><span class="amt ${CLS(e.type)}">${SIGN(e.type)}${amtOf(e)}</span><span class="ed" aria-hidden="true">Edit ›</span></button>`;
+    return `<button class="hrow" data-edit="${esc(e.id)}"><div class="ic${rp?' rep':e.type==='convert'?' cnv':''}" style="${pos||rp||e.type==='convert'?'':'background:#ffedd5;color:var(--out)'}">${esc((NAMES[e.cat]||'?')[0])}</div><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${bits.join(' · ')||'&nbsp;'}</small></div><span class="amt ${CLS(e.type)}">${SIGN(e.type)}${amtOf(e)}</span><span class="ed" aria-hidden="true">Edit ›</span></button>`;
   }).join('')+'</div>').join('');
 }
 function renderReports(y,m,inMonth){
@@ -802,7 +829,7 @@ const backupText=()=>JSON.stringify({app:'money-tracker',version:1,exported:new 
 function restore(text){
   try{
     const d=JSON.parse(text); if(!d||!Array.isArray(d.entries)) throw 0;
-    entries=d.entries.filter(e=>e&&e.id&&e.cat&&e.date&&['income','expense','repay'].includes(e.type)&&Number(e.amount)>0);
+    entries=d.entries.filter(e=>e&&e.id&&e.cat&&e.date&&['income','expense','repay','convert'].includes(e.type)&&Number(e.amount)>0);
     if(d.settings&&!Array.isArray(d.settings.repay)) d.settings.repay=DEFAULT_REPAY.map(c=>({...c}));
     if(d.settings&&Array.isArray(d.settings.income)&&Array.isArray(d.settings.expense)) S=d.settings;
     save(); saveS(); syncCats(); render(); Q.wipe=true; Q.up=entries.map(e=>e.id); Q.del=[]; saveQ(); flush();
@@ -852,7 +879,7 @@ function renderCal(){
   let h=''; for(let i=0;i<first;i++) h+='<span></span>';
   for(let d=1; d<=last; d++){
     const ds=ymd(new Date(y,m,d)), list=byDay[ds]||[];
-    const dots=(list.some(e=>e.type==='income')?'<i style="background:var(--in)"></i>':'')+(list.some(e=>e.type==='expense')?'<i style="background:var(--out)"></i>':'')+(list.some(e=>e.type==='repay')?'<i style="background:#7c3aed"></i>':'');
+    const dots=(list.some(e=>e.type==='income')?'<i style="background:var(--in)"></i>':'')+(list.some(e=>e.type==='expense')?'<i style="background:var(--out)"></i>':'')+(list.some(e=>e.type==='repay')?'<i style="background:#7c3aed"></i>':'')+(list.some(e=>e.type==='convert')?'<i style="background:#0f766e"></i>':'');
     const label=new Date(y,m,d).toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric'})+(list.length?`, ${list.length} ${list.length===1?'entry':'entries'}`:'');
     h+=`<button class="cd${ds===today?' today':''}${ds===calSel?' sel':''}" data-day="${ds}" aria-label="${label}" aria-pressed="${ds===calSel}"><span>${d}</span><span class="dots">${dots}</span></button>`;
   }
@@ -903,8 +930,9 @@ function renderBreakdown(){
     ['Money in', inMonth.filter(e=>e.type==='income'&&viaOf(e)===v), '+'],
     ['Spending', inMonth.filter(e=>e.type==='expense'&&viaOf(e)===v), '−'],
     ['Repayments', inMonth.filter(e=>e.type==='repay'&&curOf(e.cat)==='USD'&&viaOf(e)===v), '−'],
+    ['Converted to ₹', inMonth.filter(e=>e.type==='convert'&&viaOf(e)===v), '−'],
   ];
-  const total=sum(groups[0][1])-sum(groups[1][1])-sum(groups[2][1]);
+  const total=sum(groups[0][1])-sum(groups[1][1])-sum(groups[2][1])-sum(groups[3][1]);
   $('bdTitle').textContent=(v==='bank'?'In bank':'Cash')+' · '+view.toLocaleDateString('en-US',{month:'long',year:'numeric'});
   $('bdSub').textContent=`Every entry this month marked ${v==='bank'?'Bank / debit':'Cash'}. Tap one to fix it.`+(v==='bank'?' Entries saved before the Bank/Cash split count as Bank (income: salary only).':'');
   const row=(e,sg)=>{ const d=parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'});
@@ -925,6 +953,60 @@ document.addEventListener('click',e=>{
   if(i && typeof i.showPicker==='function'){ try{ i.showPicker(); }catch(err){} }
 });
 
+// ---------- 5h. Convert cash (or bank) to ₹ ----------
+const CV={editId:null, from:'cash'};
+function cashLeftFor(ds,from){ // what is left in Cash/Bank for that month, not counting the entry being edited
+  const d=parse(ds), y=d.getFullYear(), m=d.getMonth();
+  const l=entries.filter(e=>{const x=parse(e.date);return x.getFullYear()===y&&x.getMonth()===m&&e.id!==CV.editId&&viaOf(e)===from&&!(e.type==='repay'&&curOf(e.cat)!=='USD');});
+  return Math.round(l.reduce((t,e)=>t+(e.type==='income'?1:-1)*Number(e.amount),0)*100)/100;
+}
+function drawCnv(){
+  $('cnvFrom').innerHTML=[['cash','Cash'],['bank','Bank']].map(([id,n])=>`<button type="button" class="chip${id===CV.from?' on':''}" data-cnvfrom="${id}" aria-pressed="${id===CV.from}">${n}</button>`).join('');
+  const left=cashLeftFor($('cnvDate').value||ymd(new Date()),CV.from);
+  $('cnvAll').textContent=left>0?`Use all ${CV.from==='cash'?'cash':'bank'} (${money(left)})`:`No ${CV.from==='cash'?'cash':'bank money'} left this month`;
+  $('cnvAll').disabled=!(left>0); $('cnvAll').dataset.v=left;
+  const u=parseFloat($('cnvUsd').value.replace(/[$,\s]/g,'')), r=parseFloat($('cnvInr').value.replace(/[₹,\s]/g,''));
+  $('cnvRate').textContent=(u>0&&r>0)?`Rate: ₹${(r/u).toFixed(2)} per $1`:'';
+}
+function openCnv(id){
+  const e=id?entries.find(x=>x.id===id):null;
+  CV.editId=e?e.id:null; CV.from=e?viaOf(e):'cash';
+  $('cnvUsd').value=e?e.amount:''; $('cnvInr').value=e&&e.inr?e.inr:''; $('cnvNote').value=e&&e.note?e.note:'';
+  $('cnvDate').value=e?e.date:ymd(new Date()); $('cnvErr').textContent='';
+  $('cnvTitle').textContent=e?'Edit conversion':'Convert to ₹'; $('cnvSave').textContent=e?'Save changes':'Save';
+  $('cnvDel').style.display=e?'block':'none'; $('cnvDel').classList.remove('sure'); $('cnvDel').textContent='Delete this conversion';
+  drawCnv(); $('cnvOv').classList.add('open'); setTimeout(()=>$('cnvUsd').focus(),50);
+}
+function closeCnv(){ $('cnvOv').classList.remove('open'); }
+$('cnvOpen').addEventListener('click',()=>openCnv(null));
+$('cnvClose').addEventListener('click',closeCnv); $('cnvCancel').addEventListener('click',closeCnv);
+$('cnvOv').addEventListener('click',e=>{ if(e.target===$('cnvOv')) closeCnv(); });
+$('cnvForm').addEventListener('keydown',e=>{ if(e.key==='Escape') closeCnv(); });
+$('cnvFrom').addEventListener('click',e=>{ const b=e.target.closest('[data-cnvfrom]'); if(!b) return; CV.from=b.dataset.cnvfrom; drawCnv(); });
+['cnvUsd','cnvInr','cnvDate'].forEach(id=>$(id).addEventListener('input',drawCnv));
+$('cnvAll').addEventListener('click',()=>{ const v=Number($('cnvAll').dataset.v); if(v>0){ $('cnvUsd').value=v.toFixed(2); drawCnv(); } });
+$('cnvForm').addEventListener('submit',ev=>{
+  ev.preventDefault();
+  const usd=parseFloat($('cnvUsd').value.replace(/[$,\s]/g,'')), inr=parseFloat($('cnvInr').value.replace(/[₹,\s]/g,''));
+  if(!(usd>0)){ $('cnvErr').textContent='Enter the dollars you converted.'; return; }
+  if(!$('cnvDate').value){ $('cnvErr').textContent='Pick a day.'; return; }
+  const old=CV.editId?entries.find(x=>x.id===CV.editId):null;
+  const entry={id:CV.editId||Date.now().toString(36)+Math.random().toString(36).slice(2,6), type:'convert', cat:'toinr',
+    amount:Math.round(usd*100)/100, date:$('cnvDate').value, paidWith:CV.from, createdAt:old?old.createdAt:new Date().toISOString()};
+  if(inr>0) entry.inr=Math.round(inr*100)/100;
+  const note=$('cnvNote').value.trim(); if(note) entry.note=note;
+  entries = old ? entries.map(x=>x.id===entry.id?entry:x) : [...entries, entry];
+  save(); if(typeof queueUp==='function') queueUp(entry.id);
+  const d=parse(entry.date); view=new Date(d.getFullYear(),d.getMonth(),1);
+  closeCnv(); render(); toast(`${old?'Updated':'Saved'}: ${money(entry.amount)} from ${CV.from} → `+(entry.inr?fmtC(entry.inr,'INR'):'₹'));
+});
+$('cnvDel').addEventListener('click',()=>{
+  const b=$('cnvDel');
+  if(!b.classList.contains('sure')){ b.classList.add('sure'); b.textContent='Tap again to delete'; return; }
+  entries=entries.filter(x=>x.id!==CV.editId); save(); if(typeof queueDel==='function') queueDel(CV.editId);
+  closeCnv(); render(); toast('Conversion deleted');
+});
+
 // ---------- 6. Buttons ----------
 function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('show'); clearTimeout(toast.h); toast.h=setTimeout(()=>t.classList.remove('show'),2200); }
 $('prev').addEventListener('click',()=>{view=new Date(view.getFullYear(),view.getMonth()-1,1);render();});
@@ -934,11 +1016,11 @@ const F = { type:'income', cat:'salary' };
 // Where money came from or went: 'bank', 'cash', or a credit card id (spending only).
 // Older entries with nothing saved: income uses its category default, everything else counts as bank.
 const VIA_NAMES = {bank:'Bank', cash:'Cash'};
-const defaultVia = (type,cat) => type==='income' ? ((cat==='parttime' || S.income.some(c=>c.id===cat&&c.gig)) ? 'cash' : 'bank') : 'bank';
+const defaultVia = (type,cat) => type==='convert' ? 'cash' : type==='income' ? ((cat==='parttime' || S.income.some(c=>c.id===cat&&c.gig)) ? 'cash' : 'bank') : 'bank';
 const viaOf = e => e.paidWith || defaultVia(e.type,e.cat);
 const viaLabel = e => { const v=viaOf(e); return VIA_NAMES[v] || NAMES[v] || 'card'; };
 const isCardVia = v => v!=='bank' && v!=='cash';
-const CLS = t => t==='income'?'pos':t==='repay'?'rep':'neg';
+const CLS = t => t==='income'?'pos':t==='repay'?'rep':t==='convert'?'cnv':'neg';
 const SIGN = t => t==='income'?'+':'−';
 const isGig = cat => S.income.some(c=>c.id===cat && c.gig);
 const fmt = d => d.toLocaleDateString('en-US',{weekday:'short',month:'short',day:'numeric'});
@@ -1074,7 +1156,8 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('button,.row.tap'); if(!b) return;
   if(b.dataset.wk){ moveWeek(b.dataset.wk, Number(b.dataset.dir)); return; }
   if(b.dataset.bd){ openBreakdown(b.dataset.bd); return; }
-  if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); openEdit(b.dataset.edit); return; }
+  if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); const ce=entries.find(x=>x.id===b.dataset.edit);
+    if(ce&&ce.type==='convert') openCnv(ce.id); else openEdit(b.dataset.edit); return; }
   if(b.hasAttribute('data-paid')){ F.paid=b.dataset.paid; drawPaid(); return; }
   if(catClick(b)){ renderSettings(); return; }
   if(b.dataset.hf){ hfilter=b.dataset.hf; render(); return; }
@@ -1095,8 +1178,8 @@ const QKEY='moneyTracker.queue.v1';
 let Q={up:[],del:[],settings:false,wipe:false};
 try{ Q=Object.assign(Q,JSON.parse(localStorage.getItem(QKEY))||{}); }catch(e){}
 function saveQ(){ try{ localStorage.setItem(QKEY,JSON.stringify(Q)); }catch(e){} }
-const toRow=e=>({id:e.id,type:e.type,cat:e.cat,amount:Number(e.amount),date:e.date,week_start:e.weekStart||null,miles:e.miles??null,hours:e.hours??null,note:e.note||null,paid_with:e.paidWith||null,created_at:e.createdAt||undefined,updated_at:new Date().toISOString()});
-const fromRow=r=>{const e={id:r.id,type:r.type,cat:r.cat,amount:Number(r.amount),date:r.date};if(r.week_start)e.weekStart=r.week_start;if(r.miles!=null)e.miles=Number(r.miles);if(r.hours!=null)e.hours=Number(r.hours);if(r.note)e.note=r.note;if(r.paid_with)e.paidWith=r.paid_with;if(r.created_at)e.createdAt=new Date(r.created_at).toISOString();return e;};
+const toRow=e=>({id:e.id,type:e.type,cat:e.cat,amount:Number(e.amount),date:e.date,week_start:e.weekStart||null,miles:e.miles??null,hours:e.hours??null,note:e.note||null,paid_with:e.paidWith||null,inr_amount:e.inr??null,created_at:e.createdAt||undefined,updated_at:new Date().toISOString()});
+const fromRow=r=>{const e={id:r.id,type:r.type,cat:r.cat,amount:Number(r.amount),date:r.date};if(r.week_start)e.weekStart=r.week_start;if(r.miles!=null)e.miles=Number(r.miles);if(r.hours!=null)e.hours=Number(r.hours);if(r.note)e.note=r.note;if(r.paid_with)e.paidWith=r.paid_with;if(r.inr_amount!=null)e.inr=Number(r.inr_amount);if(r.created_at)e.createdAt=new Date(r.created_at).toISOString();return e;};
 function setSync(state){
   const c={ok:'#16a34a',busy:'#2563eb',off:'#ea580c'}[state.k];
   $('syncState').innerHTML=`<span class="syncdot" style="background:${c}"></span>${esc(state.t)}`;
