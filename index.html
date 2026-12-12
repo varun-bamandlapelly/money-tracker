@@ -434,7 +434,8 @@ details summary{cursor:pointer;padding:6px 0}
     <div class="fld"><label>From</label><div class="chips" id="cnvFrom"></div></div>
     <div class="fld"><label for="cnvUsd">Dollars converted</label><div class="money"><input id="cnvUsd" inputmode="decimal" autocomplete="off" placeholder="0.00"></div>
       <button type="button" class="link" id="cnvAll" style="align-self:flex-start"></button></div>
-    <div class="fld"><label for="cnvInr">Rupees received (optional)</label><div class="money inr"><input id="cnvInr" inputmode="decimal" autocomplete="off" placeholder="0.00"></div><small id="cnvRate"></small></div>
+    <div class="fld"><label for="cnvInr">Rupees</label><div class="money inr"><input id="cnvInr" inputmode="decimal" autocomplete="off" placeholder="0.00"></div><small id="cnvRate"></small>
+      <button type="button" class="link" id="cnvUseRate" style="align-self:flex-start;display:none">Use today's rate instead</button></div>
     <div class="fld"><label for="cnvDate">Day</label><input type="date" id="cnvDate"></div>
     <div class="fld"><label for="cnvNote">Note</label><input id="cnvNote" maxlength="80" placeholder="Optional, e.g. sent to family"></div>
     <p class="muted" style="margin:0">This takes the dollars out of your Cash (or Bank). It is not counted as spending.</p>
@@ -954,7 +955,21 @@ document.addEventListener('click',e=>{
 });
 
 // ---------- 5h. Convert cash (or bank) to ₹ ----------
-const CV={editId:null, from:'cash'};
+const CV={editId:null, from:'cash', rate:null, rateDay:null, touched:false};
+// Today's USD -> INR market rate, from free public rate services (same market rate Google shows; updated daily).
+// Kept for the day so it is fetched at most once a day.
+const RKEY='moneyTracker.usdinr.v1';
+async function loadRate(){
+  try{ const c=JSON.parse(localStorage.getItem(RKEY)||'null'); if(c && c.day===ymd(new Date()) && c.rate>0){ CV.rate=c.rate; CV.rateDay=c.updated; return; } }catch(e){}
+  const tries=[
+    async()=>{ const r=await fetch('https://open.er-api.com/v6/latest/USD'); const j=await r.json(); return {rate:j.rates.INR, updated:j.time_last_update_utc}; },
+    async()=>{ const r=await fetch('https://cdn.jsdelivr.net/npm/@fawazahmed0/currency-api@latest/v1/currencies/usd.json'); const j=await r.json(); return {rate:j.usd.inr, updated:j.date}; },
+  ];
+  for(const t of tries){
+    try{ const x=await t(); if(x.rate>0){ CV.rate=Number(x.rate); CV.rateDay=new Date(x.updated).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+      try{ localStorage.setItem(RKEY,JSON.stringify({day:ymd(new Date()),rate:CV.rate,updated:CV.rateDay})); }catch(e){} return; } }catch(e){}
+  }
+}
 function cashLeftFor(ds,from){ // what is left in Cash/Bank for that month, not counting the entry being edited
   const d=parse(ds), y=d.getFullYear(), m=d.getMonth();
   const l=entries.filter(e=>{const x=parse(e.date);return x.getFullYear()===y&&x.getMonth()===m&&e.id!==CV.editId&&viaOf(e)===from&&!(e.type==='repay'&&curOf(e.cat)!=='USD');});
@@ -965,17 +980,23 @@ function drawCnv(){
   const left=cashLeftFor($('cnvDate').value||ymd(new Date()),CV.from);
   $('cnvAll').textContent=left>0?`Use all ${CV.from==='cash'?'cash':'bank'} (${money(left)})`:`No ${CV.from==='cash'?'cash':'bank money'} left this month`;
   $('cnvAll').disabled=!(left>0); $('cnvAll').dataset.v=left;
-  const u=parseFloat($('cnvUsd').value.replace(/[$,\s]/g,'')), r=parseFloat($('cnvInr').value.replace(/[₹,\s]/g,''));
-  $('cnvRate').textContent=(u>0&&r>0)?`Rate: ₹${(r/u).toFixed(2)} per $1`:'';
+  const u=parseFloat($('cnvUsd').value.replace(/[$,\s]/g,''));
+  if(!CV.touched && CV.rate && u>0) $('cnvInr').value=(Math.round(u*CV.rate*100)/100).toFixed(2);
+  if(!CV.touched && !(u>0)) $('cnvInr').value='';
+  const r=parseFloat($('cnvInr').value.replace(/[₹,\s]/g,''));
+  const today = CV.rate ? `Today's rate ₹${CV.rate.toFixed(2)} per $1 (updated ${CV.rateDay})` : 'Getting today\'s rate…';
+  $('cnvRate').textContent = CV.touched ? ((u>0&&r>0)?`Your rate: ₹${(r/u).toFixed(2)} per $1 · `:'')+(CV.rate?`today's ₹${CV.rate.toFixed(2)}`:'') : today;
+  $('cnvUseRate').style.display = CV.touched && CV.rate ? 'inline-flex' : 'none';
 }
 function openCnv(id){
   const e=id?entries.find(x=>x.id===id):null;
-  CV.editId=e?e.id:null; CV.from=e?viaOf(e):'cash';
+  CV.editId=e?e.id:null; CV.from=e?viaOf(e):'cash'; CV.touched=!!(e&&e.inr);
   $('cnvUsd').value=e?e.amount:''; $('cnvInr').value=e&&e.inr?e.inr:''; $('cnvNote').value=e&&e.note?e.note:'';
   $('cnvDate').value=e?e.date:ymd(new Date()); $('cnvErr').textContent='';
   $('cnvTitle').textContent=e?'Edit conversion':'Convert to ₹'; $('cnvSave').textContent=e?'Save changes':'Save';
   $('cnvDel').style.display=e?'block':'none'; $('cnvDel').classList.remove('sure'); $('cnvDel').textContent='Delete this conversion';
   drawCnv(); $('cnvOv').classList.add('open'); setTimeout(()=>$('cnvUsd').focus(),50);
+  if(!CV.rate) loadRate().then(()=>{ if($('cnvOv').classList.contains('open')) drawCnv(); });
 }
 function closeCnv(){ $('cnvOv').classList.remove('open'); }
 $('cnvOpen').addEventListener('click',()=>openCnv(null));
@@ -983,7 +1004,9 @@ $('cnvClose').addEventListener('click',closeCnv); $('cnvCancel').addEventListene
 $('cnvOv').addEventListener('click',e=>{ if(e.target===$('cnvOv')) closeCnv(); });
 $('cnvForm').addEventListener('keydown',e=>{ if(e.key==='Escape') closeCnv(); });
 $('cnvFrom').addEventListener('click',e=>{ const b=e.target.closest('[data-cnvfrom]'); if(!b) return; CV.from=b.dataset.cnvfrom; drawCnv(); });
-['cnvUsd','cnvInr','cnvDate'].forEach(id=>$(id).addEventListener('input',drawCnv));
+['cnvUsd','cnvDate'].forEach(id=>$(id).addEventListener('input',drawCnv));
+$('cnvInr').addEventListener('input',()=>{ CV.touched=$('cnvInr').value.trim()!==''; drawCnv(); });   // you typed the rupees you actually got
+$('cnvUseRate').addEventListener('click',()=>{ CV.touched=false; drawCnv(); });
 $('cnvAll').addEventListener('click',()=>{ const v=Number($('cnvAll').dataset.v); if(v>0){ $('cnvUsd').value=v.toFixed(2); drawCnv(); } });
 $('cnvForm').addEventListener('submit',ev=>{
   ev.preventDefault();
