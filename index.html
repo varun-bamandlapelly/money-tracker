@@ -67,7 +67,7 @@ h2{margin:0;font-size:16px;font-weight:600}
 .lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:900px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.amt.rep,b.rep{color:#6d28d9}
+.amt.rep,b.rep,span.rep{color:#6d28d9}.amt.cnv,span.cnv{color:#0f766e}
 .ic.rep{background:#ede9fe;color:#6d28d9}
 .grp{font-size:12px;font-weight:600;color:var(--muted);padding:10px 0 2px;display:flex;justify-content:space-between}
 .grp:first-child{padding-top:8px}
@@ -688,7 +688,7 @@ function renderHistory(inMonth){
   const inc=sum(inMonth.filter(e=>e.type==='income')), out=sum(inMonth.filter(e=>e.type==='expense'));
   $('hsum').innerHTML=`<div><span>Money in</span><b class="pos">${money(inc,true)}</b></div><div><span>Spent</span><b class="neg">${money(out,true)}</b></div><div><span>Entries</span><b>${inMonth.length}</b></div>`;
   const used=[...new Set([...inMonth.map(e=>e.cat), ...inMonth.filter(e=>e.type==='expense'&&e.paidWith).map(e=>e.paidWith)])];
-  const filters=[['all','All'],['income','Money in'],['expense','Money out'],['repay','Repayments'],['convert','Converted to ₹'],...[...S.income,...S.expense,...S.repay].filter(c=>used.includes(c.id)).map(c=>[c.id,esc(c.name)])];
+  const filters=[['all','All'],['income','Money in'],['expense','Money out'],['repay','Repayments'],['convert','Converted to ₹'],['via:cash','Cash'],['via:bank','Bank'],...[...S.income,...S.expense,...S.repay].filter(c=>used.includes(c.id)).map(c=>[c.id,esc(c.name)])];
   if(!filters.some(f=>f[0]===hfilter)) hfilter='all';
   $('hfilters').innerHTML=filters.map(([id,n])=>`<button class="chip${id===hfilter?' on':''}" data-hf="${id}" aria-pressed="${id===hfilter}">${n}</button>`).join('');
   const rowHtml=e=>{
@@ -703,6 +703,23 @@ function renderHistory(inMonth){
     const groups={}; list.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).forEach(e=>(groups[e.date]=groups[e.date]||[]).push(e));
     return Object.keys(groups).map(d=>`<div class="hday">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div><div class="hgrp">`+groups[d].map(rowHtml).join('')+'</div>').join('');
   };
+  // Cash or Bank picked: everything that moved that money, in separate lists
+  if(hfilter.startsWith('via:')){
+    const v=hfilter.slice(4), name=v==='cash'?'Cash':'Bank';
+    const mine=inMonth.filter(e=>viaOf(e)===v);
+    const parts=[
+      ['Money in', mine.filter(e=>e.type==='income'), 'pos', '+'],
+      ['Spending', mine.filter(e=>e.type==='expense'), 'neg', '−'],
+      ['Card & loan payments', mine.filter(e=>e.type==='repay'&&curOf(e.cat)==='USD'), 'rep', '−'],
+      ['Converted to ₹', mine.filter(e=>e.type==='convert'), 'cnv', '−'],
+    ];
+    const tin=sum(parts[0][1]), tout=sum(parts[1][1])+sum(parts[2][1])+sum(parts[3][1]), net=tin-tout;
+    $('hsum').innerHTML=`<div><span>${name} in</span><b class="pos">${money(tin)}</b></div><div><span>${name} out</span><b class="neg">${money(tout)}</b></div>`
+      +`<div><span>Left this month</span><b>${(net<0?'−':'')+money(Math.abs(net))}</b></div>`;
+    $('hlist').innerHTML=parts.map(([t,l,cls,sg],i)=>`<div class="bdsec" style="margin-top:${i?18:4}px"><span>${t} (${l.length})</span><span class="${cls}">${sg}${money(sum(l))}</span></div>`
+      +(l.length?daysHtml(l):'<div class="empty">None this month.</div>')).join('');
+    return;
+  }
   // An account (card or loan) picked: show its spending and its payments as two separate lists
   const acct=S.repay.find(c=>c.id===hfilter);
   if(acct){
