@@ -56,6 +56,9 @@ h2{margin:0;font-size:16px;font-weight:600}
 .split .splitb.now{background:rgba(255,255,255,.95);color:#1e3a8a}
 .split .splitb.now span{color:#475569}
 .split .splitb.now:hover{background:#fff}
+.paymode{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.paymode>span{font-size:13px;font-weight:600;color:var(--muted)}
+.paymode .chip{height:36px;padding:0 12px;font-size:13px}
 .cnvrow{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .cnvbtn{height:40px;padding:0 14px;border-radius:12px;border:1px solid rgba(255,255,255,.5);background:rgba(255,255,255,.12);color:#fff;font-weight:600;font-size:14px}
 .cnvbtn:hover{background:rgba(255,255,255,.22)}
@@ -297,6 +300,7 @@ details summary{cursor:pointer;padding:6px 0}
 
     <section class="sec">
       <div class="sech"><h2>Spending</h2><div class="wknav"><button type="button" class="wkb" data-wk="exp" data-dir="-1" aria-label="Previous week">‹</button><span class="wkl" id="wkl-exp"></span><button type="button" class="wkb" data-wk="exp" data-dir="1" aria-label="Next week">›</button></div><button class="link" data-add="expense">+ Add</button></div>
+      <div class="paymode"><span>Paying with</span><div class="chips" id="payMode" role="group" aria-label="Paying with"></div></div>
       <div class="tiles" id="tiles"></div>
     </section>
 
@@ -622,6 +626,11 @@ function render(){
   const thisMon=monOf(ymd(new Date()));
   ['exp','rep','inc'].forEach(k=>{ const w=weekOf(secWk[k]); const f=d=>d.toLocaleDateString('en-US',{month:'short',day:'numeric'});
     $('wkl-'+k).textContent = secWk[k]===thisMon ? 'This week' : secWk[k]===monOf(ymd(new Date(Date.now()-7*864e5))) ? 'Last week' : f(w.mon)+' – '+f(w.sun); });
+
+  // "Paying with" selector: new spending entries start on this
+  const pmOpts=[['bank','Bank / debit'],['cash','Cash'],...REPAY.filter(c=>(c.group||'')==='Credit card').map(c=>[c.id,c.name])];
+  const pm=pmOpts.some(o=>o[0]===S.payMode)?S.payMode:'bank';
+  $('payMode').innerHTML=pmOpts.map(([id,n])=>`<button type="button" class="chip${id===pm?' on':''}" data-paymode="${id}" aria-pressed="${id===pm}">${esc(n)}</button>`).join('');
 
   // Spending tiles
   $('tiles').innerHTML = EXPENSE.map(c=>`<button class="tile" data-cat="${c.id}" data-type="expense" aria-label="Add ${esc(c.name)}"><span>${esc(c.name)}</span><b>${money(sum(wkExp.filter(e=>e.cat===c.id)))}</b></button>`).join('');
@@ -1159,7 +1168,8 @@ function drawPaid(){
     opts=[['bank','Bank / debit'],['cash','Cash']];
     $('fpaidl').textContent='Paid from'; $('fpaidh').textContent=curOf(F.cat)==='INR'?'Payments in ₹ are not counted in your $ bank or cash.':'';
   }
-  if(!F.paid || !opts.some(o=>o[0]===F.paid)) F.paid=defaultVia(F.type,F.cat);
+  if(!F.paid || !opts.some(o=>o[0]===F.paid))
+    F.paid = (F.type==='expense' && S.payMode && opts.some(o=>o[0]===S.payMode)) ? S.payMode : defaultVia(F.type,F.cat);
   $('fpaid').innerHTML=opts.map(([id,n])=>`<button type="button" class="chip${id===F.paid?' on':''}" data-paid="${id}" aria-pressed="${id===F.paid}">${esc(n)}</button>`).join('');
 }
 function drawWeeks(){
@@ -1252,6 +1262,7 @@ $('form').addEventListener('keydown',e=>{ if(e.key==='Escape') closeForm(); });
 document.addEventListener('click',e=>{
   const b=e.target.closest('button,.row.tap'); if(!b) return;
   if(b.dataset.wk){ moveWeek(b.dataset.wk, Number(b.dataset.dir)); return; }
+  if(b.dataset.paymode){ S.payMode=b.dataset.paymode; saveS(); render(); toast('New spending will use '+b.textContent.trim()); return; }
   if(b.dataset.gobal){ go('settings'); setTimeout(()=>$('balCard').scrollIntoView({block:'start'}),50); return; }
   if(b.dataset.bd){ openBreakdown(b.dataset.bd); return; }
   if(b.dataset.edit){ if(b.closest('#bdOv')) closeBreakdown(); const ce=entries.find(x=>x.id===b.dataset.edit);
