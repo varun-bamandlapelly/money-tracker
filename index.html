@@ -67,7 +67,7 @@ h2{margin:0;font-size:16px;font-weight:600}
 .lefthow{display:block;font-size:12px;color:#dbeafe;margin-top:4px;line-height:1.4}
 .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
 @media (min-width:900px){.stats{grid-template-columns:repeat(4,minmax(0,1fr))}}
-.amt.rep{color:#6d28d9}
+.amt.rep,b.rep{color:#6d28d9}
 .ic.rep{background:#ede9fe;color:#6d28d9}
 .grp{font-size:12px;font-weight:600;color:var(--muted);padding:10px 0 2px;display:flex;justify-content:space-between}
 .grp:first-child{padding-top:8px}
@@ -687,21 +687,40 @@ function renderHistory(inMonth){
   const sum=l=>l.reduce((s,e)=>s+Number(e.amount),0);
   const inc=sum(inMonth.filter(e=>e.type==='income')), out=sum(inMonth.filter(e=>e.type==='expense'));
   $('hsum').innerHTML=`<div><span>Money in</span><b class="pos">${money(inc,true)}</b></div><div><span>Spent</span><b class="neg">${money(out,true)}</b></div><div><span>Entries</span><b>${inMonth.length}</b></div>`;
-  const used=[...new Set(inMonth.map(e=>e.cat))];
+  const used=[...new Set([...inMonth.map(e=>e.cat), ...inMonth.filter(e=>e.type==='expense'&&e.paidWith).map(e=>e.paidWith)])];
   const filters=[['all','All'],['income','Money in'],['expense','Money out'],['repay','Repayments'],['convert','Converted to ₹'],...[...S.income,...S.expense,...S.repay].filter(c=>used.includes(c.id)).map(c=>[c.id,esc(c.name)])];
   if(!filters.some(f=>f[0]===hfilter)) hfilter='all';
   $('hfilters').innerHTML=filters.map(([id,n])=>`<button class="chip${id===hfilter?' on':''}" data-hf="${id}" aria-pressed="${id===hfilter}">${n}</button>`).join('');
-  const list=inMonth.filter(e=>hfilter==='all'||e.type===hfilter||e.cat===hfilter).sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id));
-  if(!list.length){ $('hlist').innerHTML='<div class="empty">No entries for this month. Use + to add one.</div>'; return; }
-  const groups={}; list.forEach(e=>(groups[e.date]=groups[e.date]||[]).push(e));
-  $('hlist').innerHTML=Object.keys(groups).map(d=>`<div class="hday">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div><div class="hgrp">`+groups[d].map(e=>{
+  const rowHtml=e=>{
     const pos=e.type==='income', rp=e.type==='repay'; const bits=[];
     if(e.weekStart) bits.push('Week of '+parse(e.weekStart).toLocaleDateString('en-US',{month:'short',day:'numeric'})+' – '+parse(e.date).toLocaleDateString('en-US',{month:'short',day:'numeric'}));
     bits.push((e.type==='income'?'Received in ':e.type==='repay'||e.type==='convert'?'From ':'Paid with ')+esc(viaLabel(e)));
     if(e.type==='convert'&&e.inr) bits.push('got '+fmtC(e.inr,'INR'));
     if(e.note) bits.push(esc(e.note)); if(e.sample) bits.push('sample');
     return `<button class="hrow" data-edit="${esc(e.id)}"><div class="ic${rp?' rep':e.type==='convert'?' cnv':''}" style="${pos||rp||e.type==='convert'?'':'background:#ffedd5;color:var(--out)'}">${esc((NAMES[e.cat]||'?')[0])}</div><div class="grow"><span>${esc(NAMES[e.cat]||e.cat)}</span><small>${bits.join(' · ')||'&nbsp;'}</small></div><span class="amt ${CLS(e.type)}">${SIGN(e.type)}${amtOf(e)}</span><span class="ed" aria-hidden="true">Edit ›</span></button>`;
-  }).join('')+'</div>').join('');
+  };
+  const daysHtml=list=>{
+    const groups={}; list.sort((a,b)=>b.date.localeCompare(a.date)||b.id.localeCompare(a.id)).forEach(e=>(groups[e.date]=groups[e.date]||[]).push(e));
+    return Object.keys(groups).map(d=>`<div class="hday">${parse(d).toLocaleDateString('en-US',{weekday:'long',month:'short',day:'numeric'})}</div><div class="hgrp">`+groups[d].map(rowHtml).join('')+'</div>').join('');
+  };
+  // An account (card or loan) picked: show its spending and its payments as two separate lists
+  const acct=S.repay.find(c=>c.id===hfilter);
+  if(acct){
+    const cc=acct.currency||'USD', isCard=(acct.group||'')==='Credit card';
+    const spent=inMonth.filter(e=>e.type==='expense'&&e.paidWith===acct.id), paid=inMonth.filter(e=>e.type==='repay'&&e.cat===acct.id);
+    const st=sum(spent), pt=sum(paid);
+    $('hsum').innerHTML=(isCard?`<div><span>Spent on ${esc(acct.name)}</span><b class="neg">${fmtC(st,cc)}</b></div>`:'')
+      +`<div><span>Paid to ${esc(acct.name)}</span><b class="rep">${fmtC(pt,cc)}</b></div>`
+      +(isCard?`<div><span>Change this month</span><b>${(st-pt>0?'+':st-pt<0?'−':'')+fmtC(Math.abs(st-pt),cc)}</b></div>`:`<div><span>Payments</span><b>${paid.length}</b></div>`);
+    $('hlist').innerHTML=(isCard?`<div class="bdsec" style="margin-top:4px"><span>Spending on ${esc(acct.name)} (${spent.length})</span><span class="neg">${fmtC(st,cc)}</span></div>`
+        +(spent.length?daysHtml(spent):'<div class="empty">No spending on this card this month.</div>'):'')
+      +`<div class="bdsec" style="margin-top:18px"><span>Payments to ${esc(acct.name)} (${paid.length})</span><span class="rep">${fmtC(pt,cc)}</span></div>`
+      +(paid.length?daysHtml(paid):'<div class="empty">No payments this month.</div>');
+    return;
+  }
+  const list=inMonth.filter(e=>hfilter==='all'||e.type===hfilter||e.cat===hfilter);
+  if(!list.length){ $('hlist').innerHTML='<div class="empty">No entries for this month. Use + to add one.</div>'; return; }
+  $('hlist').innerHTML=daysHtml(list);
 }
 function renderReports(y,m,inMonth){
   const sum=l=>l.reduce((s,e)=>s+Number(e.amount),0);
